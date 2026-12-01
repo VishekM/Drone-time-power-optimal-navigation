@@ -18,11 +18,14 @@ from pathlib import Path
 from . import DroneEnv, load_config
 from .controllers import make_controller
 from .logger import EpisodeLogger
+from .visuals import SceneDecorator, follow_camera, overview_camera
 
 
-def run_episode(env, controller, logger, viewer=None, realtime=False):
+def run_episode(env, controller, logger, viewer=None, realtime=False, decor=None):
     obs = env.reset()
     controller.reset(obs)
+    if decor is not None:
+        decor.reset()
     while not env.done:
         tic = time.perf_counter()
         u = controller.compute(obs)
@@ -33,6 +36,10 @@ def run_episode(env, controller, logger, viewer=None, realtime=False):
         if viewer is not None:
             if not viewer.is_running():
                 break
+            if decor is not None:
+                decor.update(obs, controller)
+                with viewer.lock():
+                    decor.draw(viewer.user_scn, clear=True)
             viewer.sync()
             if realtime:
                 time.sleep(max(0.0, env.control_dt - (time.perf_counter() - tic)))
@@ -77,7 +84,13 @@ def main(argv=None):
     if cfg.sim.viewer:
         import mujoco.viewer
         with mujoco.viewer.launch_passive(env.model, env.data) as viewer:
-            run_episode(env, controller, logger, viewer, cfg.sim.realtime)
+            decor = SceneDecorator(env, cfg.visual)
+            with viewer.lock():
+                if cfg.visual.camera == "follow":
+                    follow_camera(viewer.cam, env, cfg.visual.follow_distance)
+                else:
+                    overview_camera(viewer.cam, cfg)
+            run_episode(env, controller, logger, viewer, cfg.sim.realtime, decor)
             print(f"episode ended: {env.termination}. Close the viewer window to finish.")
             while viewer.is_running():
                 time.sleep(0.05)

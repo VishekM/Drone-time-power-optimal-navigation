@@ -70,6 +70,70 @@ class OUGustWind(WindModel):
         return np.asarray(self.cfg.mean, dtype=float) + self.gust
 
 
+@register("shear_field")
+class ShearFieldWind(WindModel):
+    """Spatially varying horizontal wind shear, ported from the 2D MPPI simulation
+    (StochasticWindShearField in 2d_drone_racing_mppi_simulation.py).
+
+    Horizontal wind (z wind is always 0) built from three parts:
+      1. Shear layers: wx reverses sign across y = shear_y0, and a cross-draft
+         band in wy, both scaled by shear_amp = base * (1 + 0.35 tanh(s)).
+      2. A 3-state OU process [gx, gy, s] (sigma = wind.sigma, theta = wind.theta)
+         that adds gusts to wx, wy and modulates the shear strength via s.
+      3. Turbulence: N(0, turbulence_sigma) per axis, resampled every
+         turbulence_dt seconds and held in between (the 2D sim drew it once per
+         0.05 s step, so resampling at 500 Hz would average it away).
+    wind.mean is added on top.
+    """
+
+    defaults = {
+        "base_shear_strength": 3.6,      # m/s
+        "shear_y0": 6.0,                 # y where wx changes sign (m)
+        "shear_width": 2.6,              # tanh width of that layer (m)
+        "eddy_amp": 0.85,                # wx eddy: eddy_amp * sin(0.55 y + 0.7 t)
+        "crossdraft_ratio": 0.75,        # wy band amplitude as a fraction of shear_amp
+        "crossdraft_x0": 5.5,            # centre of the wy band (m)
+        "crossdraft_ripple": 0.65,       # wy ripple: -ripple * cos(0.5 x - 0.6 t)
+        "turbulence_sigma": 0.35,        # m/s
+        "turbulence_dt": 0.05,           # s
+        "initial_gust": [0.4, -0.3, 0.0],
+    }
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        unknown = set(cfg.params) - set(self.defaults)
+        if unknown:
+            raise ValueError(f"wind.params: unknown keys {sorted(unknown)}; "
+                             f"valid are {sorted(self.defaults)}")
+        self.p = {**self.defaults, **cfg.params}
+
+    def reset(self, rng):
+        super().reset(rng)
+        self.gust = np.asarray(self.p["initial_gust"], dtype=float).copy()
+        self.turb = np.zeros(2)
+        self._turb_timer = 0.0
+
+    def step(self, dt):
+        dW = self.rng.normal(0.0, np.sqrt(dt), size=3)
+        self.gust += -self.cfg.theta * self.gust * dt + self.cfg.sigma * dW
+        self._turb_timer -= dt
+        if self._turb_timer <= 0.0:
+            self.turb = self.rng.normal(0.0, self.p["turbulence_sigma"], size=2)
+            self._turb_timer += self.p["turbulence_dt"]
+
+    def velocity(self, pos, t):
+        p = self.p
+        x, y = float(pos[0]), float(pos[1])
+        gx, gy, s = self.gust
+        amp = p["base_shear_strength"] * (1.0 + 0.35 * np.tanh(s))
+        wx = (amp * np.tanh((y - p["shear_y0"]) / p["shear_width"])
+              + p["eddy_amp"] * np.sin(0.55 * y + 0.7 * t) + gx)
+        wy = (p["crossdraft_ratio"] * amp * np.sin((x - p["crossdraft_x0"]) / 2.4) * np.cos(0.35 * y)
+              - p["crossdraft_ripple"] * np.cos(0.5 * x - 0.6 * t) + gy)
+        w = np.array([wx + self.turb[0], wy + self.turb[1], 0.0])
+        return w + np.asarray(self.cfg.mean, dtype=float)
+
+
 def make_wind(cfg: WindConfig) -> WindModel:
     if cfg.model not in WIND_MODELS:
         raise ValueError(f"wind.model '{cfg.model}' unknown; available: {sorted(WIND_MODELS)}")

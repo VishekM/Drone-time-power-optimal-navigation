@@ -65,12 +65,16 @@ class GateConfig:
 
 @dataclass
 class ObstacleConfig:
-    type: str                      # box | cylinder | sphere | capsule | ellipsoid
+    type: str                      # box | cylinder | sphere | capsule | ellipsoid | prism
     pos: list                      # centre [x, y, z] (m)
     size: list                     # MuJoCo convention: box = half-sizes [hx, hy, hz],
-                                   # cylinder/capsule = [radius, half_height], sphere = [radius]
+                                   # cylinder/capsule = [radius, half_height], sphere = [radius],
+                                   # prism = [half_height]
     euler_deg: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
     name: str | None = None
+    # prism only: convex polygon [[x, y], ...] extruded along z by +-half_height.
+    # Vertices are relative to pos, so with pos = [0, 0, z] they are world x, y.
+    vertices: list | None = None
 
 
 @dataclass
@@ -152,6 +156,23 @@ class ManualConfig:
 
 
 @dataclass
+class VisualConfig:
+    """Viewer-only aids (python -m mujoco_sim.run and mujoco_sim.manual). Nothing here
+    changes the physics: collision shapes, mass and inertia stay the real Crazyflie."""
+    drone_scale: float = 6.0       # draw the drone this many times its real size
+    beacon_radius: float = 0.3     # glowing sphere around the drone (m); 0 = off
+    drone_rgba: list = field(default_factory=lambda: [1.0, 0.15, 0.6, 1.0])
+    obstacle_alpha: float = 0.35   # obstacle transparency (1 = opaque)
+    gate_colors: bool = True       # next gate green, later gates orange, passed gates grey
+    drop_line: bool = True         # vertical line + floor shadow under the drone (shows height)
+    trail_seconds: float = 30.0    # length of the flown-path trail (s); 0 = off
+    show_target: bool = True       # marker on the current target (gate centre / goal)
+    show_plan: bool = True         # controller's planned path, if it has one (MPPI)
+    camera: str = "overview"       # starting view in mujoco_sim.run: overview | follow
+    follow_distance: float = 2.5   # follow-camera distance (m)
+
+
+@dataclass
 class Config:
     drone: DroneConfig = field(default_factory=DroneConfig)
     world: WorldConfig = field(default_factory=WorldConfig)
@@ -160,6 +181,7 @@ class Config:
     sim: SimConfig = field(default_factory=SimConfig)
     controller: ControllerConfig = field(default_factory=ControllerConfig)
     manual: ManualConfig = field(default_factory=ManualConfig)
+    visual: VisualConfig = field(default_factory=VisualConfig)
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +224,7 @@ def config_from_dict(raw: dict) -> Config:
         sim=_build(SimConfig, raw.get("sim"), "sim"),
         controller=_build(ControllerConfig, raw.get("controller"), "controller"),
         manual=_build(ManualConfig, raw.get("manual"), "manual"),
+        visual=_build(VisualConfig, raw.get("visual"), "visual"),
     )
     _validate(cfg)
     return cfg
@@ -224,7 +247,15 @@ def _validate(cfg: Config) -> None:
         if len(g.pos) != 3:
             raise ValueError(f"world.gates[{i}].pos must have 3 numbers")
     for i, o in enumerate(cfg.world.obstacles):
-        if o.type not in ("box", "cylinder", "sphere", "capsule", "ellipsoid"):
+        if o.type not in ("box", "cylinder", "sphere", "capsule", "ellipsoid", "prism"):
             raise ValueError(f"world.obstacles[{i}].type '{o.type}' is not supported")
         if len(o.pos) != 3:
             raise ValueError(f"world.obstacles[{i}].pos must have 3 numbers")
+        if o.type == "prism":
+            v = np.asarray(o.vertices if o.vertices is not None else [], dtype=float)
+            if v.ndim != 2 or v.shape[1] != 2 or len(v) < 3:
+                raise ValueError(f"world.obstacles[{i}]: prism needs vertices [[x, y], ...] (3 or more)")
+            if len(o.size) != 1 or o.size[0] <= 0:
+                raise ValueError(f"world.obstacles[{i}]: prism size must be [half_height]")
+        elif o.vertices is not None:
+            raise ValueError(f"world.obstacles[{i}]: vertices is only used by type prism")

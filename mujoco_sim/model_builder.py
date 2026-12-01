@@ -41,16 +41,22 @@ def build_mjcf(cfg: Config, P: CrazyflieParams) -> str:
     centre, half = (lo + hi) / 2.0, (hi - lo) / 2.0
     J = P.J
     arm_len = P.arm
+    vis = cfg.visual
+    k = float(vis.drone_scale)                  # visual-only scale for the drone's look
+    body_rgba = _v(vis.drone_rgba)
 
     # ---- drone body ---------------------------------------------------------
     rotors, arms, sites, actuators = [], [], [], []
     for i, p in enumerate(motor_positions(P), start=1):
+        # Actuator sites stay at the real motor positions; only the visuals are scaled.
         sites.append(f'<site name="motor{i}" pos="{_v(p)}" size="0.004"/>')
+        rotor_rgba = "0.2 0.9 1 0.55" if i in (1, 4) else "0.9 0.9 0.9 0.45"   # front rotors cyan
         rotors.append(
-            f'<geom name="rotor{i}" class="visual" type="cylinder" pos="{_v(p + [0, 0, 0.006])}" '
-            f'size="0.023 0.001" rgba="0.6 0.6 0.6 0.35"/>')
+            f'<geom name="rotor{i}" class="visual" type="cylinder" pos="{_v(k * (p + [0, 0, 0.006]))}" '
+            f'size="{0.023 * k:.9g} {0.001 * k:.9g}" rgba="{rotor_rgba}"/>')
         arms.append(
-            f'<geom name="arm{i}" class="visual" type="capsule" fromto="0 0 0 {_v(p)}" size="0.003"/>')
+            f'<geom name="arm{i}" class="visual" type="capsule" fromto="0 0 0 {_v(k * p)}" '
+            f'size="{0.003 * k:.9g}" rgba="{body_rgba}"/>')
         gear = [0, 0, 1, 0, 0, P.spin[i - 1] * P.c_yaw]
         actuators.append(
             f'<motor name="m{i}" site="motor{i}" gear="{_v(gear)}" ctrllimited="true" '
@@ -63,10 +69,10 @@ def build_mjcf(cfg: Config, P: CrazyflieParams) -> str:
                 fullinertia="{_v([J[0, 0], J[1, 1], J[2, 2], J[0, 1], J[0, 2], J[1, 2]])}"/>
       <geom name="drone_collision" type="sphere" size="{cfg.drone.collision_radius:.9g}"
             contype="1" conaffinity="1" rgba="0.2 0.6 1 0.08" group="3"/>
-      <geom name="hull" class="visual" type="box" size="{arm_len * 0.35:.9g} {arm_len * 0.35:.9g} 0.006"
-            rgba="0.15 0.15 0.15 1"/>
-      <geom name="nose" class="visual" type="sphere" pos="{arm_len * 0.4:.9g} 0 0.004" size="0.005"
-            rgba="1 0.2 0.2 1"/>
+      <geom name="hull" class="visual" type="box"
+            size="{arm_len * 0.35 * k:.9g} {arm_len * 0.35 * k:.9g} {0.006 * k:.9g}" rgba="{body_rgba}"/>
+      <geom name="nose" class="visual" type="sphere" pos="{arm_len * 0.45 * k:.9g} 0 {0.004 * k:.9g}"
+            size="{0.008 * k:.9g}" rgba="1 1 0.2 1"/>
       {''.join(arms)}
       {''.join(rotors)}
       {''.join(sites)}
@@ -92,10 +98,19 @@ def build_mjcf(cfg: Config, P: CrazyflieParams) -> str:
             f'{geoms}<site name="gate{i}_centre" size="0.01" rgba="1 0.55 0 0.5"/></body>')
 
     # ---- obstacles -----------------------------------------------------------
-    obstacles = [
-        f'<geom name="{o.name or f"obstacle{i}"}" class="obstacle" type="{o.type}" pos="{_v(o.pos)}" '
-        f'size="{_v(o.size)}" euler="{_v(o.euler_deg)}"/>'
-        for i, o in enumerate(w.obstacles)]
+    obstacles, meshes = [], []
+    for i, o in enumerate(w.obstacles):
+        name = o.name or f"obstacle{i}"
+        if o.type == "prism":
+            # Extrude the polygon to a convex mesh; vertices are in the geom frame.
+            v2, hh = np.asarray(o.vertices, dtype=float), float(o.size[0])
+            verts = np.vstack([np.column_stack([v2, np.full(len(v2), z)]) for z in (-hh, hh)])
+            meshes.append(f'<mesh name="{name}_mesh" vertex="{_v(verts)}"/>')
+            shape = f'type="mesh" mesh="{name}_mesh"'
+        else:
+            shape = f'type="{o.type}" size="{_v(o.size)}"'
+        obstacles.append(
+            f'<geom name="{name}" class="obstacle" {shape} pos="{_v(o.pos)}" euler="{_v(o.euler_deg)}"/>')
 
     floor = (f'<geom name="floor" type="plane" pos="{_v([centre[0], centre[1], lo[2]])}" '
              f'size="{_v([half[0] + 1, half[1] + 1, 0.1])}" material="grid" contype="1" conaffinity="1"/>'
@@ -113,16 +128,17 @@ def build_mjcf(cfg: Config, P: CrazyflieParams) -> str:
   <asset>
     <texture name="sky" type="skybox" builtin="gradient" rgb1="0.75 0.85 0.95" rgb2="0.3 0.4 0.55"
              width="512" height="512"/>
-    <texture name="grid" type="2d" builtin="checker" rgb1="0.82 0.82 0.82" rgb2="0.72 0.72 0.72"
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.42 0.44 0.47" rgb2="0.36 0.38 0.41"
              width="512" height="512" mark="edge" markrgb="0.6 0.6 0.6"/>
     <material name="grid" texture="grid" texrepeat="1 1" texuniform="true"/>
+    {''.join(meshes)}
   </asset>
   <default>
     <default class="visual">
       <geom contype="0" conaffinity="0" group="1" rgba="0.3 0.3 0.3 1"/>
     </default>
     <default class="obstacle">
-      <geom contype="1" conaffinity="1" rgba="0.55 0.6 0.68 1"/>
+      <geom contype="1" conaffinity="1" rgba="0.55 0.6 0.68 {vis.obstacle_alpha:.9g}"/>
     </default>
   </default>
   <worldbody>

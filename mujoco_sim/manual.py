@@ -37,6 +37,7 @@ from . import DroneEnv, load_config
 from .config import Config, ManualConfig
 from .controllers.geometric import GeometricController
 from .logger import EpisodeLogger
+from .visuals import SceneDecorator
 
 NO_INPUT = {"fwd": 0, "right": 0, "up": 0, "yaw": 0, "boost": False, "brake": False}
 
@@ -108,6 +109,7 @@ class FlightApp:
         self.cfg = cfg
         self.env = DroneEnv(cfg)
         self.pilot = ManualPilot(self.env, cfg.manual)
+        self.decor = SceneDecorator(self.env, cfg.visual)
         self.script, self.fixed_dt, self.save = script, fixed_dt, save
         self.out_root = Path(out_root or cfg.sim.output_dir)
         self.paused, self.show_help, self.cam_mode = False, True, 0
@@ -145,7 +147,8 @@ class FlightApp:
         self.obs = self.env.reset()
         self.pilot.reset(self.obs)
         self.logger = EpisodeLogger()
-        self.trail = [self.obs["pos"].copy()]
+        self.decor.reset()
+        self.decor.update(self.obs)
         self.saved = False
         self.message = ""
 
@@ -189,8 +192,7 @@ class FlightApp:
             self.logger.record(self.obs, u, info)
             for e in info["events"]:
                 print(f"  t={self.obs['t']:6.2f}s  {e}")
-            if np.linalg.norm(self.obs["pos"] - self.trail[-1]) > 0.02:
-                self.trail = (self.trail + [self.obs["pos"].copy()])[-800:]
+            self.decor.update(self.obs)
         if self.env.done:
             reason = self.env.termination
             self.message = ("GOAL!" if reason == "goal" else f"CRASHED ({reason})") + "  -  press R"
@@ -209,27 +211,13 @@ class FlightApp:
             self.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
             self.cam.fixedcamid = self.cam_ids[mode]
 
-    def _add_geom(self, gtype, size, pos, rgba, frm=None, to=None):
-        if self.scn.ngeom >= self.scn.maxgeom:
-            return
-        g = self.scn.geoms[self.scn.ngeom]
-        mujoco.mjv_initGeom(g, gtype, np.asarray(size, float), np.asarray(pos, float),
-                            np.eye(3).flatten(), np.asarray(rgba, np.float32))
-        if frm is not None:
-            mujoco.mjv_connector(g, gtype, size[0], np.asarray(frm, float), np.asarray(to, float))
-        self.scn.ngeom += 1
-
     def render(self):
         w, h = glfw.get_framebuffer_size(self.window)
         viewport = mujoco.MjrRect(0, 0, w, h)
         self._update_camera()
         mujoco.mjv_updateScene(self.env.model, self.env.data, self.opt, None, self.cam,
                                mujoco.mjtCatBit.mjCAT_ALL, self.scn)
-        for a, b in zip(self.trail[:-1], self.trail[1:]):
-            self._add_geom(mujoco.mjtGeom.mjGEOM_CAPSULE, [0.004, 0, 0], a, [0.1, 0.4, 1.0, 0.8], a, b)
-        if not self.env.done:
-            self._add_geom(mujoco.mjtGeom.mjGEOM_SPHERE, [0.03, 0.03, 0.03], self.obs["target"],
-                           [0.1, 1.0, 0.3, 0.6])
+        self.decor.draw(self.scn)
         mujoco.mjr_render(viewport, self.scn, self.ctx)
 
         o, b = self.obs, self.obs["battery"]

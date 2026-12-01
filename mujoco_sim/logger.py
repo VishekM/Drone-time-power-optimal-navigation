@@ -77,10 +77,15 @@ class EpisodeLogger:
             top.plot(ends[:, 0], ends[:, 1], color="tab:orange", lw=4)
             top.annotate(f"G{k}", c[:2], textcoords="offset points", xytext=(4, 4))
         for o in env.cfg.world.obstacles:
-            top.add_patch(plt.Circle(o.pos[:2], o.size[0], color="0.6", alpha=0.6)
-                          if o.type in ("cylinder", "sphere", "capsule") else
-                          plt.Rectangle((o.pos[0] - o.size[0], o.pos[1] - o.size[1]),
-                                        2 * o.size[0], 2 * o.size[1], color="0.6", alpha=0.6))
+            if o.type == "prism":
+                patch = plt.Polygon(np.asarray(o.vertices, float) + np.asarray(o.pos[:2], float),
+                                    closed=True, color="0.6", alpha=0.6)
+            elif o.type in ("cylinder", "sphere", "capsule"):
+                patch = plt.Circle(o.pos[:2], o.size[0], color="0.6", alpha=0.6)
+            else:
+                patch = plt.Rectangle((o.pos[0] - o.size[0], o.pos[1] - o.size[1]),
+                                      2 * o.size[0], 2 * o.size[1], color="0.6", alpha=0.6)
+            top.add_patch(patch)
         top.set(xlabel="x (m)", ylabel="y (m)", title="Top view (obstacle yaw not drawn)")
         top.set_aspect("equal")
         top.legend(loc="best", fontsize=8)
