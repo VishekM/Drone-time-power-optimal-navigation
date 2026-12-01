@@ -288,6 +288,14 @@ class MPPIController(GeometricController):
         "approach_radius": None,        # m; reach radius of approach points (None -> checkpoint_radius)
         "gate_inset": 0.12,             # rollouts must cross this far inside the opening (m)
         "gate_safety_margin": 0.25,     # proximity-cost band for gate frames (m)
+        # --- energy (power-aware MPPI) ---
+        # Rollouts predict electrical power with the battery's momentum-theory model
+        # (battery: section): thrust T = m |a + g| split over 4 rotors,
+        # P = 4 (T/4)^1.5 / sqrt(2 rho A) / (FM * eta_motor) + avionics.
+        # Each step adds w_energy * P * plan_dt (cost per joule). 0 = pure racing.
+        "w_energy": 0.0,
+        "num_vis_samples": 25,          # rollouts kept for plotting (top weights)
+
         "w_gate_miss": 2000.0,          # rollout crosses the active gate's plane in +normal
                                         # outside the opening (the env counts that as a miss)
 
@@ -331,6 +339,14 @@ class MPPIController(GeometricController):
         else:
             self.c1 = float(p["drag_coeff"])
         self.c2 = float(p["quad_drag_coeff"])
+        b = self.env.cfg.battery if self.env is not None else None
+        if b is not None:
+            area = np.pi * b.rotor_radius_m ** 2
+            self.k_power = 4.0 * 0.25 ** 1.5 / np.sqrt(2.0 * b.air_density * area) / (
+                b.figure_of_merit * b.motor_efficiency)
+            self.p_avionics = float(b.avionics_power_w)
+        else:
+            self.k_power, self.p_avionics = 0.0, 0.0
 
         self._build_scene()
         self._build_waypoints()
@@ -351,6 +367,9 @@ class MPPIController(GeometricController):
         self._prev_pos = obs["pos"].copy()
         # For inspection / plotting
         self.plan_traj = np.repeat(obs["pos"][None], self.T + 1, axis=0)
+        self.sample_trajs = np.zeros((0, self.T + 1, 3))
+        self.plan_power = np.zeros(self.T)
+        self.plan_energy = 0.0
         self.plan_times = []
 
     def _build_scene(self):
@@ -542,6 +561,11 @@ class MPPIController(GeometricController):
         nv = nv * np.minimum(1.0, self.params["v_max"] / np.maximum(sp, 1e-8))
         return pos + 0.5 * (vel + nv) * self.dt, nv, a_app
 
+    def predicted_power(self, a_app):
+        """Electrical power [W] to produce thrust acceleration a_app (..., 3), gravity excluded."""
+        T = self.P.m * np.linalg.norm(a_app + np.array([0.0, 0.0, self.P.g]), axis=-1)
+        return self.k_power * T ** 1.5 + self.p_avionics
+
     # ---------------------------------------------------------------- planner
     def _reached(self, prev, pos, idx, with_miss=False):
         """Per-sample: did the step prev->pos reach waypoint idx? With with_miss, also
@@ -606,12 +630,17 @@ class MPPIController(GeometricController):
         idx = np.full(K, self.active, dtype=int)
         last = len(self.wp) - 1
         total = np.zeros(K)
+        energy = np.zeros(K)
         collided = np.zeros(K, dtype=bool)
+        paths = np.empty((K, T + 1, 3)); paths[:, 0] = pos0
 
         for t in range(T):
             prev = pos
             u = Upert[:, t]
             pos, vel, acc = self._step(pos, vel, acc, u, winds[:, t])
+            paths[:, t + 1] = pos
+            e_step = self.predicted_power(acc) * self.dt
+            energy += e_step
 
             reached, missed = self._reached(prev, pos, idx, with_miss=True)
             reached &= (idx < last) & ~collided
@@ -620,6 +649,7 @@ class MPPIController(GeometricController):
             stage = p["w_target"] * (dist + self.rem_from_wp[idx])
             stage -= p["w_vel_align"] * np.sum(vel * direction, axis=1)
             stage += p["w_ctrl"] * np.sum(u ** 2, axis=1) + p["w_gate_miss"] * missed
+            stage += p["w_energy"] * e_step
             if t > 0:
                 stage += p["w_smooth"] * np.sum((u - Upert[:, t - 1]) ** 2, axis=1)
             oc, hit = self._obstacle_cost(prev, pos, vel)
@@ -637,14 +667,20 @@ class MPPIController(GeometricController):
             w[collided] = 0.0
         w /= max(w.sum(), 1e-12)
         self.U = self._clip_u(self.U + np.einsum("k,ktj->tj", w, eff_noise))
+        top = np.argsort(w)[-int(p["num_vis_samples"]):]
+        self.sample_trajs = paths[top]                    # for plotting
+        self.plan_energy = float(np.sum(w * energy))      # weighted predicted energy (J)
 
         # Nominal trajectory under the mean wind estimate (for plotting / inspection)
         traj = np.zeros((T + 1, 3)); traj[0] = pos0
         pp, vv, aa = pos0.copy(), vel0.copy(), acc0.copy()
+        pw = np.zeros(T)
         for t in range(T):
             pp, vv, aa = self._step(pp, vv, aa, self.U[t], self.wind_est)
             traj[t + 1] = pp
+            pw[t] = self.predicted_power(aa)
         self.plan_traj = traj
+        self.plan_power = pw                              # predicted W along the plan
         self.all_collided = not np.any(~collided)
 
         u0 = self.U[0].copy()

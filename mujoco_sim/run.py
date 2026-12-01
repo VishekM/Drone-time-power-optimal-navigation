@@ -4,7 +4,9 @@
     python -m mujoco_sim.run --config configs/default.yaml --no-viewer --controller template
     python -m mujoco_sim.run --config configs/default.yaml --dump-xml model.xml
 
-Writes runs/<timestamp>_<controller>/ with run.npz, run_summary.json, run.png.
+Writes runs/<timestamp>_<controller>/ with run.npz, run_summary.json, run.png and
+dashboard.png (telemetry figure; shown live next to the viewer when visual.dashboard
+is on).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from .logger import EpisodeLogger
 from .visuals import SceneDecorator, follow_camera, overview_camera
 
 
-def run_episode(env, controller, logger, viewer=None, realtime=False, decor=None):
+def run_episode(env, controller, logger, viewer=None, realtime=False, decor=None, dash=None):
     obs = env.reset()
     controller.reset(obs)
     if decor is not None:
@@ -31,6 +33,8 @@ def run_episode(env, controller, logger, viewer=None, realtime=False, decor=None
         u = controller.compute(obs)
         obs, info = env.step(u)
         logger.record(obs, u, info)
+        if dash is not None:
+            dash.update(obs, info)
         for e in info["events"]:
             print(f"  t={obs['t']:6.2f}s  {e}")
         if viewer is not None:
@@ -80,6 +84,10 @@ def main(argv=None):
 
     controller = make_controller(cfg.controller.name, P, cfg.world, cfg.controller.params, env)
     logger = EpisodeLogger()
+    dash = None
+    if cfg.visual.dashboard and not args.no_plot:
+        from .dashboard import Dashboard
+        dash = Dashboard(env, controller, live=cfg.sim.viewer, hz=cfg.visual.dashboard_hz)
 
     if cfg.sim.viewer:
         import mujoco.viewer
@@ -90,16 +98,23 @@ def main(argv=None):
                     follow_camera(viewer.cam, env, cfg.visual.follow_distance)
                 else:
                     overview_camera(viewer.cam, cfg)
-            run_episode(env, controller, logger, viewer, cfg.sim.realtime, decor)
+            run_episode(env, controller, logger, viewer, cfg.sim.realtime, decor, dash)
+            if dash is not None:
+                dash._redraw(final=True)
             print(f"episode ended: {env.termination}. Close the viewer window to finish.")
             while viewer.is_running():
+                if dash is not None:
+                    dash.pump()
                 time.sleep(0.05)
     else:
-        run_episode(env, controller, logger)
+        run_episode(env, controller, logger, dash=dash)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = Path(args.out or Path(cfg.sim.output_dir) / f"{stamp}_{cfg.controller.name}")
     logger.save(out, env)
+    if dash is not None:
+        dash.save(out / "dashboard.png")      # before logger.plot, which switches matplotlib to Agg
+        dash.close()
     if not args.no_plot:
         logger.plot(env, out / "run.png")
     summary = logger.summary(env)

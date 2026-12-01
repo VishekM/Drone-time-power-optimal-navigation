@@ -170,6 +170,17 @@ class VisualConfig:
     show_plan: bool = True         # controller's planned path, if it has one (MPPI)
     camera: str = "overview"       # starting view in mujoco_sim.run: overview | follow
     follow_distance: float = 2.5   # follow-camera distance (m)
+    dashboard: bool = True         # live telemetry plots next to the viewer (and dashboard.png)
+    dashboard_hz: float = 4.0      # live redraws per simulated second
+
+
+@dataclass
+class SweepConfig:
+    """Parameter sweep (python -m mujoco_sim.sweep). Every value is run with every seed."""
+    param: str = "w_energy"        # controller param name, or a dotted path like "wind.sigma"
+    values: list = field(default_factory=lambda: [0.0, 10.0, 30.0, 100.0, 300.0, 1000.0])
+    seeds: list = field(default_factory=lambda: [0, 1, 2, 3, 4])   # wind + rollout seeds
+    jobs: int = 0                  # parallel processes; 0 = all CPU cores
 
 
 @dataclass
@@ -182,6 +193,7 @@ class Config:
     controller: ControllerConfig = field(default_factory=ControllerConfig)
     manual: ManualConfig = field(default_factory=ManualConfig)
     visual: VisualConfig = field(default_factory=VisualConfig)
+    sweep: SweepConfig = field(default_factory=SweepConfig)
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +237,7 @@ def config_from_dict(raw: dict) -> Config:
         controller=_build(ControllerConfig, raw.get("controller"), "controller"),
         manual=_build(ManualConfig, raw.get("manual"), "manual"),
         visual=_build(VisualConfig, raw.get("visual"), "visual"),
+        sweep=_build(SweepConfig, raw.get("sweep"), "sweep"),
     )
     _validate(cfg)
     return cfg
