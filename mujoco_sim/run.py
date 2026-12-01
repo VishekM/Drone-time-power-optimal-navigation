@@ -1,0 +1,99 @@
+"""Run one episode.
+
+    python -m mujoco_sim.run --config configs/default.yaml
+    python -m mujoco_sim.run --config configs/default.yaml --no-viewer --controller template
+    python -m mujoco_sim.run --config configs/default.yaml --dump-xml model.xml
+
+Writes runs/<timestamp>_<controller>/ with run.npz, run_summary.json, run.png.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import DroneEnv, load_config
+from .controllers import make_controller
+from .logger import EpisodeLogger
+
+
+def run_episode(env, controller, logger, viewer=None, realtime=False):
+    obs = env.reset()
+    controller.reset(obs)
+    while not env.done:
+        tic = time.perf_counter()
+        u = controller.compute(obs)
+        obs, info = env.step(u)
+        logger.record(obs, u, info)
+        for e in info["events"]:
+            print(f"  t={obs['t']:6.2f}s  {e}")
+        if viewer is not None:
+            if not viewer.is_running():
+                break
+            viewer.sync()
+            if realtime:
+                time.sleep(max(0.0, env.control_dt - (time.perf_counter() - tic)))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default="configs/default.yaml")
+    ap.add_argument("--controller", help="override controller.name")
+    ap.add_argument("--duration", type=float, help="override sim.duration (s)")
+    ap.add_argument("--seed", type=int, help="override sim.seed")
+    ap.add_argument("--no-viewer", action="store_true")
+    ap.add_argument("--no-plot", action="store_true")
+    ap.add_argument("--out", help="output directory (default: sim.output_dir/<timestamp>)")
+    ap.add_argument("--dump-xml", help="write the generated MJCF here and exit")
+    args = ap.parse_args(argv)
+
+    cfg = load_config(args.config)
+    if args.controller:
+        cfg.controller.name, cfg.controller.params = args.controller, {}
+    if args.duration is not None:
+        cfg.sim.duration = args.duration
+    if args.seed is not None:
+        cfg.sim.seed = args.seed
+    if args.no_viewer:
+        cfg.sim.viewer = False
+
+    env = DroneEnv(cfg)
+    if args.dump_xml:
+        Path(args.dump_xml).write_text(env.xml)
+        print(f"wrote {args.dump_xml}")
+        return
+
+    P = env.P
+    print(f"drone: m={P.m * 1e3:.1f} g  f_max={P.f_max:.3f} N/motor  T/W={P.thrust_to_weight:.2f}")
+    print(f"sim:   physics {1 / env.physics_dt:.0f} Hz, control {1 / env.control_dt:.0f} Hz, "
+          f"{len(env.gate_centres)} gates, {len(cfg.world.obstacles)} obstacles, wind={cfg.wind.model}")
+
+    controller = make_controller(cfg.controller.name, P, cfg.world, cfg.controller.params, env)
+    logger = EpisodeLogger()
+
+    if cfg.sim.viewer:
+        import mujoco.viewer
+        with mujoco.viewer.launch_passive(env.model, env.data) as viewer:
+            run_episode(env, controller, logger, viewer, cfg.sim.realtime)
+            print(f"episode ended: {env.termination}. Close the viewer window to finish.")
+            while viewer.is_running():
+                time.sleep(0.05)
+    else:
+        run_episode(env, controller, logger)
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out = Path(args.out or Path(cfg.sim.output_dir) / f"{stamp}_{cfg.controller.name}")
+    logger.save(out, env)
+    if not args.no_plot:
+        logger.plot(env, out / "run.png")
+    summary = logger.summary(env)
+    summary.pop("events")
+    print(json.dumps(summary, indent=2))
+    print(f"saved to {out}/")
+
+
+if __name__ == "__main__":
+    main()

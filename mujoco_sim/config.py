@@ -1,0 +1,230 @@
+"""Configuration schema.
+
+Every section of the YAML file maps to one dataclass below. Unknown keys raise
+an error so typos are caught instead of silently ignored. Anything you leave
+out falls back to the defaults here (and, for the drone, to CrazyflieParams).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from drone_spec import CrazyflieParams
+
+
+# ---------------------------------------------------------------------------
+# Drone
+# ---------------------------------------------------------------------------
+@dataclass
+class DroneConfig:
+    # Overrides for any CrazyflieParams field (m, J, thrust_a2, c_yaw, arm,
+    # K_aero, spin, ...). Empty -> Crazyflie 2.0 values from drone_spec.py.
+    params: dict = field(default_factory=dict)
+    # Radius of the sphere used for collision checking [m].
+    collision_radius: float = 0.06
+
+    def build_params(self) -> CrazyflieParams:
+        valid = {f.name for f in dataclasses.fields(CrazyflieParams)}
+        unknown = set(self.params) - valid
+        if unknown:
+            raise ValueError(
+                f"drone.params: unknown keys {sorted(unknown)}; valid keys are {sorted(valid)}")
+        kw = {}
+        for key, val in self.params.items():
+            if key in ("J", "K_aero"):
+                arr = np.asarray(val, dtype=float)
+                if arr.shape == (3,):
+                    arr = np.diag(arr)          # allow a diagonal given as 3 numbers
+                if arr.shape != (3, 3):
+                    raise ValueError(f"drone.params.{key} must be 3 numbers or a 3x3 matrix")
+                kw[key] = arr
+            elif key == "spin":
+                kw[key] = np.asarray(val, dtype=float).reshape(4)
+            else:
+                kw[key] = float(val)
+        return CrazyflieParams(**kw)
+
+
+# ---------------------------------------------------------------------------
+# World
+# ---------------------------------------------------------------------------
+@dataclass
+class GateConfig:
+    pos: list                      # centre of the opening [x, y, z] (m)
+    yaw_deg: float = 0.0           # gate normal = (cos yaw, sin yaw, 0): fly through along +normal
+    width: float = 0.5             # opening width (m)
+    height: float = 0.5            # opening height (m)
+    frame: float = 0.04            # frame bar thickness (m)
+    name: str | None = None
+
+
+@dataclass
+class ObstacleConfig:
+    type: str                      # box | cylinder | sphere | capsule | ellipsoid
+    pos: list                      # centre [x, y, z] (m)
+    size: list                     # MuJoCo convention: box = half-sizes [hx, hy, hz],
+                                   # cylinder/capsule = [radius, half_height], sphere = [radius]
+    euler_deg: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    name: str | None = None
+
+
+@dataclass
+class WorldConfig:
+    bounds_min: list = field(default_factory=lambda: [-1.0, -1.0, 0.0])
+    bounds_max: list = field(default_factory=lambda: [5.0, 5.0, 3.0])
+    start_pos: list = field(default_factory=lambda: [0.0, 0.0, 0.5])
+    start_yaw_deg: float = 0.0
+    goal_pos: list = field(default_factory=lambda: [4.0, 4.0, 1.0])
+    goal_radius: float = 0.15
+    floor: bool = True
+    gates: list = field(default_factory=list)       # list[GateConfig]
+    obstacles: list = field(default_factory=list)   # list[ObstacleConfig]
+
+
+# ---------------------------------------------------------------------------
+# Wind, battery, simulation, controller
+# ---------------------------------------------------------------------------
+@dataclass
+class WindConfig:
+    model: str = "none"                              # none | constant | ou_gust
+    mean: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # m/s, world frame
+    sigma: float = 0.0             # OU gust intensity (m/s per sqrt(s))
+    theta: float = 1.0             # OU mean-reversion rate (1/s)
+    params: dict = field(default_factory=dict)       # extra params for custom models
+
+
+@dataclass
+class BatteryConfig:
+    enabled: bool = True
+    model: str = "momentum_theory"
+    capacity_mah: float = 250.0
+    num_cells: int = 1
+    # Open-circuit voltage per cell vs state of charge: [[soc, volts], ...]
+    ocv_curve: list = field(default_factory=lambda: [[0.0, 3.3], [1.0, 4.2]])
+    r_internal_ohm: float = 0.1
+    avionics_power_w: float = 0.3
+    rotor_radius_m: float = 0.023
+    air_density: float = 1.225
+    figure_of_merit: float = 0.5   # rotor aerodynamic efficiency (ideal / actual power)
+    motor_efficiency: float = 0.6  # motor + ESC electrical -> shaft efficiency
+    initial_soc: float = 1.0
+    cutoff_soc: float = 0.05       # episode ends below this
+    params: dict = field(default_factory=dict)
+
+
+@dataclass
+class SimConfig:
+    physics_dt: float = 0.002      # MuJoCo timestep (s)
+    control_dt: float = 0.002      # controller period (s); must be a multiple of physics_dt
+    duration: float = 20.0         # max episode length (s)
+    use_drag: bool = True          # Förster rotor drag from drone_spec.py (also how wind acts)
+    terminate_on_collision: bool = True
+    integrator: str = "RK4"        # RK4 | Euler | implicit | implicitfast
+    seed: int = 0
+    viewer: bool = True
+    realtime: bool = True
+    output_dir: str = "runs"
+
+
+@dataclass
+class ControllerConfig:
+    name: str = "geometric"
+    params: dict = field(default_factory=dict)
+
+
+@dataclass
+class ManualConfig:
+    """Keyboard flight (python -m mujoco_sim.manual)."""
+    max_speed_xy: float = 1.0      # m/s with a movement key held
+    max_speed_z: float = 0.6       # m/s climb / descend
+    max_yaw_rate_deg: float = 90.0
+    boost: float = 2.0             # speed multiplier while Shift is held
+    vel_gain: float = 4.0          # velocity-tracking gain (1/s)
+    hold_gain: float = 2.0         # position-hold gain when no key is held (1/s)
+    max_tilt_deg: float = 35.0
+    duration: float = 600.0        # replaces sim.duration in manual mode (s)
+    camera_distance: float = 1.2   # chase camera distance (m)
+
+
+@dataclass
+class Config:
+    drone: DroneConfig = field(default_factory=DroneConfig)
+    world: WorldConfig = field(default_factory=WorldConfig)
+    wind: WindConfig = field(default_factory=WindConfig)
+    battery: BatteryConfig = field(default_factory=BatteryConfig)
+    sim: SimConfig = field(default_factory=SimConfig)
+    controller: ControllerConfig = field(default_factory=ControllerConfig)
+    manual: ManualConfig = field(default_factory=ManualConfig)
+
+
+# ---------------------------------------------------------------------------
+# Loading
+# ---------------------------------------------------------------------------
+def _build(cls, data, where):
+    data = data or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{where}: expected a mapping, got {type(data).__name__}")
+    valid = {f.name for f in dataclasses.fields(cls)}
+    unknown = set(data) - valid
+    if unknown:
+        raise ValueError(f"{where}: unknown keys {sorted(unknown)}; valid keys are {sorted(valid)}")
+    try:
+        return cls(**data)
+    except TypeError as exc:
+        raise ValueError(f"{where}: {exc}") from None
+
+
+def config_from_dict(raw: dict) -> Config:
+    raw = dict(raw or {})
+    sections = {f.name for f in dataclasses.fields(Config)}
+    unknown = set(raw) - sections
+    if unknown:
+        raise ValueError(f"unknown top-level sections {sorted(unknown)}; valid are {sorted(sections)}")
+
+    world_raw = dict(raw.get("world") or {})
+    gates = [_build(GateConfig, g, f"world.gates[{i}]")
+             for i, g in enumerate(world_raw.pop("gates", None) or [])]
+    obstacles = [_build(ObstacleConfig, o, f"world.obstacles[{i}]")
+                 for i, o in enumerate(world_raw.pop("obstacles", None) or [])]
+    world = _build(WorldConfig, world_raw, "world")
+    world.gates, world.obstacles = gates, obstacles
+
+    cfg = Config(
+        drone=_build(DroneConfig, raw.get("drone"), "drone"),
+        world=world,
+        wind=_build(WindConfig, raw.get("wind"), "wind"),
+        battery=_build(BatteryConfig, raw.get("battery"), "battery"),
+        sim=_build(SimConfig, raw.get("sim"), "sim"),
+        controller=_build(ControllerConfig, raw.get("controller"), "controller"),
+        manual=_build(ManualConfig, raw.get("manual"), "manual"),
+    )
+    _validate(cfg)
+    return cfg
+
+
+def load_config(path: str | Path) -> Config:
+    with open(path) as fh:
+        return config_from_dict(yaml.safe_load(fh))
+
+
+def _validate(cfg: Config) -> None:
+    s = cfg.sim
+    ratio = s.control_dt / s.physics_dt
+    if s.physics_dt <= 0 or abs(ratio - round(ratio)) > 1e-9 or round(ratio) < 1:
+        raise ValueError("sim.control_dt must be a positive integer multiple of sim.physics_dt")
+    for name in ("bounds_min", "bounds_max", "start_pos", "goal_pos"):
+        if len(getattr(cfg.world, name)) != 3:
+            raise ValueError(f"world.{name} must have 3 numbers")
+    for i, g in enumerate(cfg.world.gates):
+        if len(g.pos) != 3:
+            raise ValueError(f"world.gates[{i}].pos must have 3 numbers")
+    for i, o in enumerate(cfg.world.obstacles):
+        if o.type not in ("box", "cylinder", "sphere", "capsule", "ellipsoid"):
+            raise ValueError(f"world.obstacles[{i}].type '{o.type}' is not supported")
+        if len(o.pos) != 3:
+            raise ValueError(f"world.obstacles[{i}].pos must have 3 numbers")

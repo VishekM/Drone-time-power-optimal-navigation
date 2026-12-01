@@ -1,0 +1,97 @@
+# MuJoCo drone simulation config.
+# Anything you leave out falls back to the defaults in mujoco_sim/config.py.
+# Units: SI (m, s, kg, N, W, J). Angles in degrees.
+#
+# Values marked PLACEHOLDER are examples to make the framework run. Replace
+# them with your project's numbers.
+
+drone:
+  # Overrides for drone_spec.CrazyflieParams. Leave empty to use the
+  # Crazyflie 2.0 values from drone_spec.py (Förster 2015).
+  params: {}
+    # m: 0.028                    # mass [kg]
+    # J: [1.6572e-5, 1.6656e-5, 2.9262e-5]   # diagonal, or a full 3x3 list [kg m^2]
+    # arm: 0.046                  # centre-to-motor [m]
+    # thrust_a2: 2.130295e-11     # thrust map f = a2*cmd^2 + a1*cmd + a0
+    # thrust_a1: 1.032633e-6
+    # thrust_a0: 5.484560e-4
+    # cmd_max: 65535
+    # c_yaw: 0.005964552          # reaction torque per newton of thrust [m]
+    # K_aero: [-9.1785e-7, -9.1785e-7, -10.311e-7]   # drag, diagonal [kg/rad]
+    # spin: [-1, 1, -1, 1]        # motor spin directions
+  collision_radius: 0.06          # collision sphere [m]
+
+world:
+  # PLACEHOLDER course. Replace with your arena, gates and obstacles.
+  bounds_min: [0.0, 0.0, 0.0]     # leaving this box ends the episode
+  bounds_max: [6.0, 4.5, 2.5]
+  start_pos: [0.5, 0.5, 0.5]
+  start_yaw_deg: 0.0
+  goal_pos: [1.0, 3.5, 1.0]
+  goal_radius: 0.15
+  floor: true
+
+  # Gates are flown in list order. pos = centre of the opening. The drone must
+  # pass through in the +normal direction, where normal = (cos yaw, sin yaw, 0).
+  gates:
+    - {pos: [2.0, 0.8, 1.0], yaw_deg: 0,   width: 0.5, height: 0.5}
+    - {pos: [4.2, 2.0, 1.2], yaw_deg: 60,  width: 0.5, height: 0.5}
+    - {pos: [3.0, 3.5, 1.0], yaw_deg: 180, width: 0.5, height: 0.5}
+
+  # MuJoCo size convention: box = half-sizes [hx, hy, hz];
+  # cylinder/capsule = [radius, half_height]; sphere = [radius].
+  obstacles:
+    - {name: pillar, type: cylinder, pos: [3.3, 2.4, 1.25], size: [0.2, 1.25]}
+    - {name: crate,  type: box,      pos: [1.2, 2.0, 0.6],  size: [0.3, 0.3, 0.6], euler_deg: [0, 0, 20]}
+
+wind:
+  model: none                     # none | constant | ou_gust
+  mean: [0.0, 0.0, 0.0]           # m/s, world frame
+  sigma: 0.0                      # ou_gust intensity
+  theta: 1.0                      # ou_gust mean reversion (1/s)
+
+battery:
+  # PLACEHOLDER electrical values. Calibrate against measured hover power and flight time.
+  enabled: true
+  model: momentum_theory
+  capacity_mah: 250
+  num_cells: 1
+  ocv_curve: [[0.0, 3.3], [0.1, 3.6], [0.5, 3.8], [0.9, 4.05], [1.0, 4.2]]   # [soc, V per cell]
+  r_internal_ohm: 0.1
+  avionics_power_w: 0.3
+  rotor_radius_m: 0.023
+  air_density: 1.225
+  figure_of_merit: 0.5
+  motor_efficiency: 0.6
+  initial_soc: 1.0
+  cutoff_soc: 0.05
+
+sim:
+  physics_dt: 0.002               # 500 Hz physics
+  control_dt: 0.002               # 500 Hz control (integer multiple of physics_dt)
+  duration: 25.0
+  use_drag: true
+  terminate_on_collision: true
+  integrator: RK4
+  seed: 0
+  viewer: true
+  realtime: true
+  output_dir: runs
+
+controller:
+  name: geometric                 # geometric | template | <your controller>
+  params:
+    max_pos_err: 0.8
+    gate_overshoot: 0.4
+
+manual:
+  # Keyboard flight: python -m mujoco_sim.manual
+  max_speed_xy: 1.0               # m/s with a movement key held
+  max_speed_z: 0.6                # m/s climb / descend
+  max_yaw_rate_deg: 90
+  boost: 2.0                      # speed multiplier while Shift is held
+  vel_gain: 4.0                   # how hard it chases the commanded velocity (1/s)
+  hold_gain: 2.0                  # position hold when no key is held (1/s)
+  max_tilt_deg: 35
+  duration: 600                   # episode length in manual mode (s)
+  camera_distance: 1.2            # chase camera distance (m)
