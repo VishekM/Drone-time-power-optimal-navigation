@@ -4,11 +4,12 @@
 #   python -m mujoco_sim.run --config configs/minsnap.yaml                 # with viewer + dashboard
 #   python -m mujoco_sim.run --config configs/minsnap.yaml --no-viewer
 #
-# The controller is the 3D port of the 2D planner/tracker
-# (2d_drone_racing_min_snap_spline_lqr_simulation (2).py, branch v1.0), in
+# The controller is the 3D port of the 2D CVXPY planner/tracker
+# (2d_drone_racing_simulation_cvxpy_min_snap_lqr.py, branch v1.0), in
 # mujoco_sim/controllers/minsnap.py. The whole path is planned once at the start
-# (visibility graph around obstacles -> minimum-snap polynomials -> time scaling),
-# then tracked. Only the controller: section and sim.duration differ from default.yaml.
+# (visibility graph around obstacles -> minimum-snap QP in CVXPY with arena bounds
+# -> time scaling), then tracked by LQR through a CVXPY CBF-QP safety filter.
+# Needs cvxpy (pip install cvxpy). Only the controller: section and sim.duration differ from default.yaml.
 #
 # Anything you leave out falls back to the defaults in mujoco_sim/config.py.
 # Units: SI (m, s, kg, N, W, J). Angles in degrees.
@@ -156,7 +157,7 @@ controller:
     a_max: 7.2                    # m/s^2 per horizontal axis
     drone_radius: 0.18            # planning body radius (m)
     wind_source: estimate         # 2D disturbance observer | oracle | none
-    cbf: true                     # CBF safety filter (obstacles + walls)
+    cbf: true                     # CBF-QP safety filter (obstacles + walls), CVXPY/OSQP
 
     # --- changed or new in 3D ---
     path_clearance: 0.28          # m, clearance for graph edges (2D 0.45, see minsnap.py)

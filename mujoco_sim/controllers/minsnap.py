@@ -1,6 +1,8 @@
 """3D minimum-snap spline + LQR tracking controller, ported from the 2D
-MinSnapSplinePlanner and LQRTrackerController in
-2d_drone_racing_min_snap_spline_lqr_simulation (2).py (branch v1.0).
+CVXPY version, 2d_drone_racing_simulation_cvxpy_min_snap_lqr.py (branch v1.0).
+(It replaces the earlier port of 2d_drone_racing_min_snap_spline_lqr_simulation
+(2).py, which solved the same problem with one KKT linear solve and a
+sequential CBF projection.)
 
 How it runs
 -----------
@@ -9,8 +11,9 @@ At reset (once, offline, like the 2D script):
      whose straight line passes too close to an obstacle is replaced by the
      shortest path over a visibility graph of inflated obstacle corners.
   2. Minimum snap: one 7th-order polynomial per segment and axis, minimising
-     the integral of squared snap with C^3 continuity at the knots (exact KKT
-     solve). Segment times start at length / 4.25 m/s + 0.14 s, then the whole
+     the integral of squared snap with C^3 continuity at the knots, as a CVXPY
+     QP (OSQP) that also keeps the curve inside the arena (minus drone_radius
+     + 0.05 m) at 1/4, 1/2 and 3/4 of every segment. Segment times start at length / 4.25 m/s + 0.14 s, then the whole
      spline is slowed until peak speed <= v_ref_max and accel <= a_ref_max.
   3. Clearance repair: if the curve comes within spline_clearance of an
      obstacle, push the nearest detour knot outwards (or insert a new knot
@@ -18,18 +21,22 @@ At reset (once, offline, like the 2D script):
 Every plan_dt (0.05 s, as in 2D):
   4. LQR: u = a_ref + drag(v - wind_est) - K [p - p_ref, v - v_ref]
      - ki * integral(p - p_ref), with K from the discrete Riccati equation of a
-     double integrator, through the CBF safety filter.
+     double integrator, through the CBF safety filter, solved as a CVXPY QP
+     over all active barriers at once (with slack), only when the LQR command
+     violates one.
   5. The reference clock runs slower when the drone lags the reference by more
      than 0.45 m (2D adaptive clock).
 
 Shared with the 3D MPPI (inherited): Crazyflie drag and attitude lag, wind
-observer, gates with approach points, obstacle SDFs, CBF filter, geometric
-attitude loop. The visibility graph is the 3D DWA's.
+observer, gates with approach points, obstacle SDFs, geometric attitude loop,
+and the sequential CBF projection as a fallback if the CBF-QP fails. The visibility graph is the 3D DWA's.
 
 3D changes vs 2D
 ----------------
-- Three axes: the same 1D min-snap solve per axis (x, y, z), and the same 1D
-  LQR gains per axis (the double integrator is decoupled).
+- Three axes: the same 1D min-snap QP per axis (x, y, z; the arena bounds
+  include floor and ceiling), the same 1D LQR gains per axis (the double
+  integrator is decoupled), and a 3D CBF-QP (6 walls + obstacles). After the
+  QP the command gets the tilt cap (_clip_u).
 - Knots: the 2D checkpoints become each gate's approach point and centre, so
   the spline goes straight through the opening along the gate normal.
   Visibility detour nodes get heights interpolated along the leg.
@@ -79,8 +86,15 @@ def _snap_hessian(T):
     return H + 1e-9 * np.eye(8)
 
 
-def solve_min_snap_1d(vals, durations, v0=0.0, vf=0.0):
-    """Exact 1D minimum-snap KKT solve over M segments (2D _solve_1d_min_snap). -> (M, 8)."""
+def solve_min_snap_1d(vals, durations, v0=0.0, vf=0.0, pos_bounds=None):
+    """1D minimum-snap QP over M segments, solved with CVXPY (2D _solve_1d_min_snap_cvxpy).
+
+    min  sum_i c_i^T H_i c_i                      (integrated squared snap)
+    s.t. waypoint passage at every knot, start/end velocity, zero accel and jerk,
+         C^3 continuity at interior knots, and (if pos_bounds) the curve at 1/4,
+         1/2 and 3/4 of every segment inside [lo, hi].   -> coefficients (M, 8)
+    """
+    import cvxpy as cp
     M = len(durations)
     n = 8 * M
     Q = np.zeros((n, n))
@@ -104,11 +118,29 @@ def solve_min_snap_1d(vals, durations, v0=0.0, vf=0.0):
     for i in range(M - 1):
         for d in (1, 2, 3):
             row([(i, _basis(durations[i], d)[0]), (i + 1, -_basis(0.0, d)[0])], 0.0)
-    A, b = np.asarray(A), np.asarray(b)
-    m = len(b)
-    kkt = np.zeros((n + m, n + m))
-    kkt[:n, :n], kkt[:n, n:], kkt[n:, :n] = 2.0 * Q, A.T, A
-    return np.linalg.solve(kkt, np.r_[np.zeros(n), b])[:n].reshape(M, 8)
+
+    c = cp.Variable(n)
+    cons = [np.asarray(A) @ c == np.asarray(b)]
+    if pos_bounds is not None:
+        G = np.zeros((3 * M, n))
+        for i in range(M):
+            G[3 * i:3 * i + 3, 8 * i:8 * i + 8] = _basis(np.array([0.25, 0.5, 0.75]) * durations[i], 0)
+        cons += [G @ c >= pos_bounds[0], G @ c <= pos_bounds[1]]
+    prob = cp.Problem(cp.Minimize(cp.quad_form(c, cp.psd_wrap(Q))), cons)
+    for solver in (cp.OSQP, cp.CLARABEL, cp.SCS):
+        if solver not in cp.installed_solvers():
+            continue
+        try:
+            prob.solve(solver=solver, verbose=False)
+        except cp.SolverError:
+            continue
+        if c.value is not None and prob.status in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE):
+            break
+    else:
+        prob.solve(verbose=False)
+    if c.value is None:
+        raise RuntimeError(f"min-snap QP failed (status {prob.status})")
+    return np.asarray(c.value, float).reshape(M, 8)
 
 
 @register("minsnap")
@@ -156,6 +188,7 @@ class MinSnapLQRController(MPPIController):
         self._plan_spline(obs["pos"].copy(), obs["vel"].copy())
         self.clock = 0.0
         self.integral = np.zeros(3)
+        self.cbf_active_count = 0                       # replans where the CBF-QP changed u
         dense = self.evaluate(np.linspace(0.0, self.duration, 400))[0]
         self.sample_trajs = dense[None]                 # whole spline, drawn faintly
         self.plan_traj = self.evaluate(np.linspace(0.0, p["preview_time"], 28))[0]
@@ -231,8 +264,10 @@ class MinSnapLQRController(MPPIController):
         self.knots, self.seg_T = knots, durations
         self.cum_T = np.r_[0.0, np.cumsum(durations)]
         self.duration = float(self.cum_T[-1])
-        self.coef = np.stack([solve_min_snap_1d(knots[:, ax], durations, v0[ax], 0.0) for ax in range(3)],
-                             axis=-1)                                     # (M, 8, 3)
+        pad = self.params["drone_radius"] + 0.05                         # 2D arena corridor
+        lo, hi = self.bounds_lo + pad, self.bounds_hi - pad
+        self.coef = np.stack([solve_min_snap_1d(knots[:, ax], durations, v0[ax], 0.0, (lo[ax], hi[ax]))
+                              for ax in range(3)], axis=-1)              # (M, 8, 3)
 
     def evaluate(self, t):
         """Reference (pos, vel, acc), each (N, 3), at times t (N,). Holds still after the end."""
@@ -287,6 +322,49 @@ class MinSnapLQRController(MPPIController):
                 knots = np.insert(knots, seg + 1, pos[k] + n * (push + 0.22), axis=0)
                 protected = np.insert(protected, seg + 1, False)
         self.spline_min_clearance = float(self._clearance(self.evaluate(np.linspace(0, self.duration, 600))[0]).min())
+
+    # -------------------------------------------------------------------- CBF
+    def cbf_filter(self, pos, vel, u_nom):
+        """CBF as a QP over all active barriers at once (2D CVXPY CBF-QP):
+            min |u - u_nom|^2 + 1e4 |slack|^2
+            s.t. n_i . (u - drag) >= -(k1 + k2) n_i . v - k1 k2 h_i - slack_i,  |u| <= a_lim.
+        Falls back to the sequential projection (MPPIController.cbf_filter) if the QP fails."""
+        p = self.params
+        u0 = self._clip_u(np.asarray(u_nom, float).copy())
+        rel = vel - self.wind_est
+        drag = self.c1 * rel + self.c2 * np.linalg.norm(rel) * rel
+        cons = []
+        for ax in range(3):
+            e = np.zeros(3); e[ax] = 1.0
+            cons.append((pos[ax] - self.bounds_lo[ax], e))
+            cons.append((self.bounds_hi[ax] - pos[ax], -e))
+        for s in self.obstacles:
+            cons.append((float(s.sdf(pos[None])[0]), s.normal(pos)))
+        clear = p["drone_radius"] + p["cbf_clearance_extra"]
+        k1, k2 = p["cbf_k1"], p["cbf_k2"]
+        N, rhs = [], []
+        for sd, n in cons:
+            h = sd - clear
+            if h > p["cbf_activation"]:
+                continue
+            N.append(n); rhs.append(-(k1 + k2) * float(vel @ n) - k1 * k2 * h)
+        if not N:
+            return u0
+        N, rhs = np.asarray(N), np.asarray(rhs)
+        if np.all(N @ (u0 - drag) >= rhs):              # nominal command already safe
+            return u0
+        self.cbf_active_count += 1
+        import cvxpy as cp
+        u, slack = cp.Variable(3), cp.Variable(len(N), nonneg=True)
+        prob = cp.Problem(cp.Minimize(cp.sum_squares(u - u0) + 1e4 * cp.sum_squares(slack)),
+                          [N @ u >= rhs + N @ drag - slack, u >= -self.a_lim, u <= self.a_lim])
+        try:
+            prob.solve(solver=cp.OSQP, verbose=False)
+            if u.value is not None and prob.status in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE):
+                return self._clip_u(np.asarray(u.value, float))
+        except cp.SolverError:
+            pass
+        return super().cbf_filter(pos, vel, u_nom)
 
     # ---------------------------------------------------------------- control
     def plan(self, pos0, vel0, acc0=None):

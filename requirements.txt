@@ -2,3 +2,4 @@ numpy
 matplotlib
 mujoco>=3.0
 pyyaml
+cvxpy            # minsnap controller (min-snap QP, CBF-QP)
