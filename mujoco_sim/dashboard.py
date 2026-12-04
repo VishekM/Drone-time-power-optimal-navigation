@@ -1,7 +1,7 @@
 """Telemetry dashboard, modelled on the 2D MPPI simulation's figure.
 
 Left:  top-down map (wind field, obstacles, gates with heights, flown path
-       coloured by altitude, MPPI plan and sampled rollouts, drone, velocity and
+       coloured by altitude, planned path and sampled rollouts (MPPI, DWA), drone, velocity and
        wind arrows, HUD), and an altitude-vs-time panel with the gate heights.
 Right: velocity, acceleration, wind (true and estimated) and battery
        (state of charge and power) against time, with gate passes marked.
@@ -164,7 +164,7 @@ class Dashboard:
         ax.add_collection(self.path_lc)
         cb2 = fig.colorbar(self.path_lc, cax=cax_alt)
         cb2.set_label("altitude z (m)", fontsize=9)
-        self.plan_line, = ax.plot([], [], color=C["plan"], lw=2.2, label="MPPI plan", zorder=5)
+        self.plan_line, = ax.plot([], [], color=C["plan"], lw=2.2, label="planned path", zorder=5)
         self.drone_dot, = ax.plot([], [], "o", color="#e11d74", ms=10, mec="white", mew=1.6, label="drone", zorder=7)
         self.vel_q = ax.quiver([0], [0], [0], [0], color="#2b6cb0", scale=22, width=0.005, zorder=6)
         self.wind_q = ax.quiver([0], [0], [0], [0], color="#00a3c4", scale=22, width=0.005, zorder=6)
@@ -220,9 +220,9 @@ class Dashboard:
         ax_pwr.set_ylabel("power (W)", color=C["power"]); ax_pwr.tick_params(axis="y", labelcolor=C["power"])
         self.soc_line, = ax_bat.plot([], [], color=C["soc"], lw=2.0, label="SoC")
         self.pwr_line, = ax_pwr.plot([], [], color=C["power"], lw=1.2, alpha=0.85, label="power (measured)")
-        self.pred_line, = ax_pwr.plot([], [], color=C["pred"], lw=1.2, ls="--", alpha=0.9, label="power (MPPI predicted)")
+        self.pred_line, = ax_pwr.plot([], [], color=C["pred"], lw=1.2, ls="--", alpha=0.9, label="power (planner predicted)")
         ax_bat.legend([self.soc_line, self.pwr_line, self.pred_line],
-                      ["SoC", "power (measured)", "power (MPPI predicted)"], loc="lower left", fontsize=7.6, ncol=3)
+                      ["SoC", "power (measured)", "power (planner predicted)"], loc="lower left", fontsize=7.6, ncol=3)
 
         self.cursors = []
         for a in (ax_vel, ax_acc, ax_wind, ax_bat):

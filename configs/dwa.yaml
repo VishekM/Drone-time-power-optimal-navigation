@@ -1,0 +1,196 @@
+# DWA racing controller: same course, wind and drone as configs/default.yaml,
+# flown by the Dynamic Window Approach instead of MPPI.
+#
+#   python -m mujoco_sim.run --config configs/dwa.yaml                 # with viewer + dashboard
+#   python -m mujoco_sim.run --config configs/dwa.yaml --no-viewer
+#
+# The controller is the 3D port of the 2D DWA (2d_drone_racing_dwa_simulation.py,
+# branch v1.0), in mujoco_sim/controllers/dwa.py. Only the controller: section and
+# sim.duration differ from default.yaml (DWA takes ~25 s, MPPI ~11.5 s).
+#
+# Anything you leave out falls back to the defaults in mujoco_sim/config.py.
+# Units: SI (m, s, kg, N, W, J). Angles in degrees.
+
+drone:
+  # Overrides for drone_spec.CrazyflieParams. Leave empty to use the
+  # Crazyflie 2.0 values from drone_spec.py (Förster 2015).
+  params: {}
+    # m: 0.028                    # mass [kg]
+    # J: [1.6572e-5, 1.6656e-5, 2.9262e-5]   # diagonal, or a full 3x3 list [kg m^2]
+    # arm: 0.046                  # centre-to-motor [m]
+    # thrust_a2: 2.130295e-11     # thrust map f = a2*cmd^2 + a1*cmd + a0
+    # thrust_a1: 1.032633e-6
+    # thrust_a0: 5.484560e-4
+    # cmd_max: 65535
+    # c_yaw: 0.005964552          # reaction torque per newton of thrust [m]
+    # K_aero: [-9.1785e-7, -9.1785e-7, -10.311e-7]   # drag, diagonal [kg/rad]
+    # spin: [-1, 1, -1, 1]        # motor spin directions
+  collision_radius: 0.06          # physical Crazyflie size. The 2D planner's 0.18 m
+                                  # body radius is controller tuning (see mppi below).
+
+world:
+  # 2D arena 12 x 12 m (MPPI bounds 0..12, 0..12), with a 3 m ceiling added.
+  bounds_min: [0.0, 0.0, 0.0]     # leaving this box ends the episode
+  bounds_max: [12.0, 12.0, 3.0]
+  start_pos: [1.0, 1.0, 1.0]      # 2D start (1.0, 1.0), at rest
+  start_yaw_deg: 0.0
+  goal_pos: [10.8, 10.5, 1.0]     # 2D goal (10.8, 10.5)
+  goal_radius: 0.35               # 2D goal_radius
+  floor: true
+
+  # Gates are flown in list order. pos = centre of the opening. The drone must
+  # pass through in the +normal direction, where normal = (cos yaw, sin yaw, 0).
+  #
+  # The 2D checkpoints are circles of radius 0.5 m that can be passed from any
+  # direction. Here each one is a 1.0 x 1.0 m opening (= the circle's diameter),
+  # and yaw bisects the incoming and outgoing legs of the start -> CP1..CP4 -> goal
+  # path (in x-y).
+  # Heights are random: z ~ U(0.6, 2.3) m, numpy default_rng(1), which keeps the
+  # opening and frame between floor and ceiling. Start and goal stay at z = 1.0.
+  # Seed 1 was picked from the first few seeds because it alternates high and low
+  # gates (climbs of up to 1.4 m between gates).
+  # CP4 is a near-reversal (in -136.6 deg, out 59.1 deg), so its gate stands
+  # almost side-on to the approach.
+  gates:
+    - {name: cp1, pos: [3.2, 6.8, 1.47], yaw_deg: 52.6,  width: 1.0, height: 1.0}
+    - {name: cp2, pos: [6.5, 9.2, 2.22], yaw_deg: -3.1,  width: 1.0, height: 1.0}
+    - {name: cp3, pos: [9.8, 6.2, 0.85], yaw_deg: -89.5, width: 1.0, height: 1.0}
+    - {name: cp4, pos: [6.2, 2.8, 2.21], yaw_deg: 141.3, width: 1.0, height: 1.0}
+
+  # MuJoCo size convention: box = half-sizes [hx, hy, hz];
+  # cylinder/capsule = [radius, half_height]; sphere = [radius];
+  # prism = [half_height] with vertices [[x, y], ...] relative to pos.
+  # All obstacles span z = 0..3 m (centre z 1.5, half-height 1.5).
+  # The 2D safety_margin (0.32 m) is planner tuning, so it lives under mppi below.
+  obstacles:
+    - name: quad_cp1              # quadrilateral blocking the direct path to CP1
+      type: prism
+      pos: [0.0, 0.0, 1.5]
+      size: [1.5]
+      vertices: [[1.8, 3.2], [3.6, 3.5], [3.8, 5.2], [2.1, 4.8]]
+    - {name: circle_cp1_cp2, type: cylinder, pos: [4.8, 8.2, 1.5], size: [0.95, 1.5]}
+    - name: triangle_centre       # triangle in the central region
+      type: prism
+      pos: [0.0, 0.0, 1.5]
+      size: [1.5]
+      vertices: [[5.8, 5.2], [7.8, 5.5], [6.8, 7.2]]
+    - {name: circle_cp3_cp4, type: cylinder, pos: [8.3, 4.1, 1.5], size: [0.90, 1.5]}
+    - name: pentagon_goal         # pentagon guarding the final approach to the goal
+      type: prism
+      pos: [0.0, 0.0, 1.5]
+      size: [1.5]
+      vertices: [[8.2, 7.8], [9.6, 7.6], [10.1, 8.8], [9.0, 9.6], [8.0, 8.9]]
+
+wind:
+  # 2D StochasticWindShearField, ported as mujoco_sim/wind.py:ShearFieldWind.
+  # Horizontal only (wind z = 0). Average strength over the arena is about 3-4 m/s.
+  model: shear_field              # none | constant | ou_gust | shear_field
+  mean: [0.0, 0.0, 0.0]           # m/s, world frame, added on top
+  sigma: 1.15                     # OU gust intensity (2D gust_sigma)
+  theta: 0.85                     # OU mean reversion, 1/s (2D ou_theta)
+  params:
+    base_shear_strength: 3.6      # m/s
+    turbulence_sigma: 0.35        # m/s, white noise added to wx, wy
+    turbulence_dt: 0.05           # resample period = 2D sim step
+    initial_gust: [0.4, -0.3, 0.0]   # OU state [gx, gy, shear_mod] at t = 0
+    # Shape constants, as in the 2D code (defaults shown):
+    # shear_y0: 6.0, shear_width: 2.6, eddy_amp: 0.85,
+    # crossdraft_ratio: 0.75, crossdraft_x0: 5.5, crossdraft_ripple: 0.65
+
+battery:
+  # Crazyflie 1S pack (PLACEHOLDER electrical values: calibrate against measured
+  # hover power and flight time). The 2D sim's battery was for its 0.45 kg drone:
+  # 3S 450 mAh, 2.8 W avionics, 0.048 ohm, OCV/cell = 3.30 + 0.72 s + 0.18 s^3.
+  enabled: true
+  model: momentum_theory
+  capacity_mah: 250
+  num_cells: 1
+  ocv_curve: [[0.0, 3.3], [0.1, 3.6], [0.5, 3.8], [0.9, 4.05], [1.0, 4.2]]   # [soc, V per cell]
+  r_internal_ohm: 0.1
+  avionics_power_w: 0.3
+  rotor_radius_m: 0.023
+  air_density: 1.225
+  figure_of_merit: 0.5
+  motor_efficiency: 0.6
+  initial_soc: 1.0
+  cutoff_soc: 0.05
+
+sim:
+  physics_dt: 0.002               # 500 Hz physics
+  control_dt: 0.002               # 500 Hz control (integer multiple of physics_dt).
+                                  # The 2D MPPI replanned every 0.05 s; see mppi.plan_dt.
+  duration: 40.0                  # DWA needs ~25 s (2D DWA: 26.25 s)
+  use_drag: true
+  terminate_on_collision: true
+  integrator: RK4
+  seed: 42                        # 2D wind seed
+  viewer: true
+  realtime: true
+  output_dir: runs
+
+controller:
+  # dwa: 3D port of the 2D DWA. Every key below is optional; leaving one out uses
+  # the default in DWAController.defaults (which also inherits the MPPI model keys:
+  # drag, attitude lag, wind observer, gates, CBF).
+  name: dwa                       # dwa | mppi | geometric | template
+  params:
+    # --- from the 2D DWA ---
+    plan_dt: 0.05                 # replanning step (s)
+    predict_steps: 16             # rollout length (0.8 s)
+    num_angles: 36                # horizontal acceleration directions
+    num_magnitudes: 8             # horizontal magnitudes, 0.15..1 x max
+    v_max: 4.8                    # m/s
+    a_max: 7.2                    # m/s^2 per horizontal axis
+    checkpoint_radius: 0.50       # m
+    drone_radius: 0.18            # planning body radius (m)
+    w_progress: 3.2
+    w_heading: 1.6
+    w_clearance: 1.4
+    w_velocity: 0.85
+    w_smooth: 0.12
+    pursuit_gain: 3.8             # 1/s
+    clearance_cap: 1.2            # m, clearance score saturates here
+    node_clearance: 0.45          # m, visibility-graph corner inflation
+    path_clearance: 0.28          # m, clearance for a "clear" straight segment
+    blend_dist: 1.35              # m, blend from approach point towards gate
+    wind_source: estimate         # 2D disturbance observer | oracle | none
+    cbf: true                     # CBF safety filter (obstacles + walls)
+
+    # --- changed or new in 3D ---
+    z_gains: [[4, 4], [9, 6], [16, 8]]   # vertical PD modes (kp, kd) to the subgoal height
+    pursuit_fracs: [0.4, 0.7, 1.0]       # pursuit arcs at these fractions of v_max
+    collide_margin: 0.05          # m, arcs closer than this to a surface are rejected
+    wall_pad: 0.14                # m, wall/floor/ceiling pad on top of drone_radius
+    drag_coeff: null              # null -> Crazyflie drag at hover (~0.25 1/s)
+    quad_drag_coeff: 0.0
+    a_max_z: 5.0                  # m/s^2 vertical
+    max_tilt_deg: 40
+    accel_lag: 0.08               # s, attitude-loop response modelled in rollouts
+    approach_dist: 1.0            # approach point before each gate (m)
+
+manual:
+  # Keyboard flight: python -m mujoco_sim.manual
+  max_speed_xy: 1.0               # m/s with a movement key held
+  max_speed_z: 0.6                # m/s climb / descend
+  max_yaw_rate_deg: 90
+  boost: 2.0                      # speed multiplier while Shift is held
+  vel_gain: 4.0                   # how hard it chases the commanded velocity (1/s)
+  hold_gain: 2.0                  # position hold when no key is held (1/s)
+  max_tilt_deg: 35
+  duration: 600                   # episode length in manual mode (s)
+  camera_distance: 1.2            # chase camera distance (m)
+
+visual:
+  # Viewer-only aids for mujoco_sim.run and mujoco_sim.manual. Physics is unchanged:
+  # collisions, mass and inertia are still the real 9 cm Crazyflie.
+  drone_scale: 6.0                # draw the drone 6x its real size
+  beacon_radius: 0.3              # translucent glow sphere around the drone (m); 0 = off
+  drone_rgba: [1.0, 0.15, 0.6, 1.0]   # magenta body, yellow nose, cyan front rotors
+  obstacle_alpha: 0.35            # see-through obstacles (1 = opaque)
+  gate_colors: true               # next gate green, later orange, passed grey
+  drop_line: true                 # line + shadow from drone to floor (shows height)
+  trail_seconds: 30.0             # flown path; 0 = off
+  show_target: true               # green marker on the current gate / goal
+  show_plan: true                 # MPPI's planned path (yellow)
+  camera: overview                # starting view: overview | follow
+  follow_distance: 2.5            # m, for camera: follow
