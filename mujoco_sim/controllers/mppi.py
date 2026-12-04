@@ -615,17 +615,13 @@ class MPPIController(GeometricController):
                 cost[buf] += p["w_proximity"] * speed_factor[buf] * (pen ** 2 + 0.5 * pen ** 4)
         return cost, collided
 
-    def plan(self, pos0, vel0, acc0=None):
-        """One MPPI update (2D compute_control in 3D). Returns the first control."""
-        p, K, T = self.params, self.K, self.T
-        noise = self.rng.normal(0.0, self.sigma, size=(K, T, 3))
-        Upert = self._clip_u(self.U[None] + noise)
-        eff_noise = Upert - self.U[None]
-        winds = self.wind_est + self.rng.normal(0.0, p["wind_rollout_sigma"], size=(K, T, 3))
-
+    def _rollout_cost(self, pos0, vel0, acc0, Upert, winds):
+        """Roll out K control sequences (K, T, 3) and score them with the 2D cost.
+        Returns (total cost, collided, paths (K, T+1, 3), predicted energy J)."""
+        p = self.params
+        K, T = Upert.shape[:2]
         pos = np.repeat(pos0[None], K, axis=0)
         vel = np.repeat(vel0[None], K, axis=0)
-        acc0 = np.zeros(3) if acc0 is None else acc0
         acc = np.repeat(acc0[None], K, axis=0)
         idx = np.full(K, self.active, dtype=int)
         last = len(self.wp) - 1
@@ -661,6 +657,17 @@ class MPPIController(GeometricController):
         total[collided] += 5.0 * p["w_collision"]
         at_goal = idx == last
         total[at_goal] += 2.0 * np.linalg.norm(vel[at_goal], axis=1)
+        return total, collided, paths, energy
+
+    def plan(self, pos0, vel0, acc0=None):
+        """One MPPI update (2D compute_control in 3D). Returns the first control."""
+        p, K, T = self.params, self.K, self.T
+        noise = self.rng.normal(0.0, self.sigma, size=(K, T, 3))
+        Upert = self._clip_u(self.U[None] + noise)
+        eff_noise = Upert - self.U[None]
+        winds = self.wind_est + self.rng.normal(0.0, p["wind_rollout_sigma"], size=(K, T, 3))
+        acc0 = np.zeros(3) if acc0 is None else acc0
+        total, collided, paths, energy = self._rollout_cost(pos0, vel0, acc0, Upert, winds)
 
         w = np.exp(-(total - total.min()) / p["lambda_temp"])
         if np.any(~collided):
