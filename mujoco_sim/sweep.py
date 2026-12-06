@@ -13,8 +13,9 @@ Real-time compute (simulated MCU solve time, see mujoco_sim/mcu.py):
     python -m mujoco_sim.sweep --configs configs/cem.yaml configs/cem_mcu.yaml \
         --wind strong --latency off mcu --num-seeds 20 --out results/benchmark_mcu_<date>
   --latency mcu: each replan becomes available only after its estimated
-  STM32H743 solve time at --mflops (default 100, pessimistic); a planner that
-  cannot keep up falls behind. off: the sim waits for the planner (free compute).
+  STM32H743 solve time at --mcu-mflops (default 100, pessimistic; several values
+  run each, e.g. --mcu-mflops 100 200 300); a planner that cannot keep up falls
+  behind. off: the sim waits for the planner (free compute).
 
 With --config only, the parameter, values and seeds default to the config's
 sweep: section. With --configs, there is no parameter unless --param is given.
@@ -84,7 +85,9 @@ METRIC_SUCCESS_ONLY = ("time_s", "energy_j", "mean_power_w", "path_length_m")
 def variant_name(config_path: str, controller: str, latency) -> str:
     stem = Path(config_path).stem
     base = controller if stem in ("default", "power_sweep", controller) else stem
-    return base + ("+lat" if latency else "")
+    if not latency:
+        return base
+    return base + ("+lat" if float(latency) == 100.0 else f"+lat{float(latency):g}")
 
 
 def run_one(config_path: str, param, value, seed: int, wind=None, latency=None) -> dict:
@@ -433,7 +436,8 @@ def main(argv=None):
     ap.add_argument("--num-seeds", type=int, help="seeds 0 .. N-1 (instead of --seeds)")
     ap.add_argument("--latency", nargs="+", choices=["off", "mcu"], default=["off"],
                     help="off: free compute; mcu: simulated MCU solve time per replan (both: run each)")
-    ap.add_argument("--mflops", type=float, default=100.0, help="sustained MFLOPS for --latency mcu")
+    ap.add_argument("--mcu-mflops", "--mflops", dest="mflops", nargs="+", type=float, default=[100.0],
+                    help="sustained MCU MFLOPS for --latency mcu (default 100); several values run each")
     ap.add_argument("--jobs", type=int)
     ap.add_argument("--out")
     args = ap.parse_args(argv)
@@ -459,7 +463,8 @@ def main(argv=None):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = Path(args.out or Path(cfg.sim.output_dir) / f"{stamp}_sweep_{param or 'benchmark'}")
     out.mkdir(parents=True, exist_ok=True)
-    lats = [None if x == "off" else args.mflops for x in dict.fromkeys(args.latency)]
+    lats = ([None] if "off" in args.latency else []) + \
+        ([float(m) for m in dict.fromkeys(args.mflops)] if "mcu" in args.latency else [])
     tasks = [(c, w, v, s, la) for c in configs for la in lats for w in winds for v in values for s in seeds]
     print(f"{len(configs)} config(s) x latency {args.latency} x winds {winds} x "
           f"{param or 'no param'}{'=' + str(values) if param else ''} x {len(seeds)} seeds: "
@@ -505,7 +510,8 @@ def main(argv=None):
     extra = extra_vs_none(summary)
     if extra:
         _write_csv(out / "extra_vs_none.csv", extra)
-    tvc = time_vs_compute(summary) if any(r["latency_mflops"] for r in rows) else []
+    lat_values = {r["latency_mflops"] for r in rows if r["latency_mflops"]}
+    tvc = time_vs_compute(summary) if len(lat_values) == 1 else []   # one throughput only
     if tvc:
         _write_csv(out / "time_vs_compute.csv", tvc)
     rev, dirty = _git_commit()
@@ -514,7 +520,7 @@ def main(argv=None):
                    "date": datetime.now().isoformat(timespec="seconds"), "git_commit": rev,
                    "git_dirty": dirty, "configs": configs, "winds": winds, "param": param,
                    "values": values, "seeds": seeds, "jobs": jobs,
-                   "latency": args.latency, "latency_mflops": args.mflops if None not in lats or len(lats) > 1 else None,
+                   "latency": args.latency, "latency_mflops": [la for la in lats if la],
                    "wind_consistent_per_label": consistent,
                    "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful "
                             "runs only; all other metrics average all runs. solve_ms is wall time with "

@@ -86,9 +86,11 @@ def main(argv=None):
     ap.add_argument("--wind", choices=sorted(set(WIND_PRESETS) | set(WIND_MODELS)),
                     help="wind preset (none | nominal | strong), or a bare model name to "
                          "override wind.model (constant uses wind.mean)")
-    ap.add_argument("--mcu-latency", nargs="?", const=100.0, type=float, metavar="MFLOPS",
+    ap.add_argument("--mcu-latency", nargs="?", const=-1.0, type=float, metavar="MFLOPS",
                     help="simulate compute latency: each replan becomes available after its estimated "
-                         "STM32H743 solve time at MFLOPS (default 100, pessimistic; mujoco_sim/mcu.py)")
+                         "STM32H743 solve time (mujoco_sim/mcu.py), at --mcu-mflops (or MFLOPS given here)")
+    ap.add_argument("--mcu-mflops", type=float, default=100.0,
+                    help="sustained MCU throughput for --mcu-latency (default 100, pessimistic)")
     ap.add_argument("--no-viewer", action="store_true")
     ap.add_argument("--no-plot", action="store_true")
     ap.add_argument("--out", help="output directory (default: sim.output_dir/<timestamp>)")
@@ -125,7 +127,7 @@ def main(argv=None):
         from .mcu import LatencyModel
         if not hasattr(controller, "_compute_latency"):
             raise SystemExit(f"--mcu-latency: {cfg.controller.name} has no compute-latency support")
-        controller.latency_model = LatencyModel(args.mcu_latency)
+        controller.latency_model = LatencyModel(args.mcu_mflops if args.mcu_latency < 0 else args.mcu_latency)
         print(f"compute latency: {controller.latency_model} (replans wait for their estimated MCU solve time)")
     logger = EpisodeLogger()
     metrics = MetricsRecorder(env, controller)
