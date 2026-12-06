@@ -243,7 +243,8 @@ def _kind(s):
 
 
 def time_vs_compute(summary):
-    """Per controller (and wind): free compute -> real-time latency -> _mcu variant (with latency)."""
+    """Per controller (and wind): free compute -> real-time latency -> _mcu variant (with latency;
+    and without, if it was run, which separates the cost of the cut from the cost of the latency)."""
     out = []
     keys = list(dict.fromkeys((s["controller"], s["wind"], s["value"]) for s in summary))
     for c, w, v in keys:
@@ -257,7 +258,7 @@ def time_vs_compute(summary):
         d = {"controller": c, "wind": w, "value": v,
              "budget_ms": grp["free"].get("replan_budget_ms_mean", float("nan")),
              "mcu_ms_orig": grp["free"].get("mcu_ms_pess_mean_mean", float("nan"))}
-        for k, label in (("free", "free"), ("lat", "lat"), ("mcu", "mcu_lat")):
+        for k, label in (("free", "free"), ("lat", "lat"), ("mcu_free", "mcu_free"), ("mcu", "mcu_lat")):
             g = grp.get(k)
             d[f"success_{label}"] = g["success_rate"] if g else float("nan")
             d[f"time_{label}_s"] = g["time_s_mean"] if g else float("nan")
