@@ -1,0 +1,21 @@
+# Multi-drone "ghost race": the MCU-feasible line-up, with simulated STM32H743
+# compute latency, all on the same course at once in strong wind.
+#
+#   python -m mujoco_sim.multi_run --config configs/multi_race.yaml
+#   python -m mujoco_sim.multi_run --config configs/multi_race.yaml --no-viewer --record race.mp4
+#
+# Each drone flies its own single-drone config (controller, battery, time limit).
+# World, airframe and physics must match (checked). The drones never touch or
+# affect each other and share ONE wind field (wind below replaces each config's
+# wind), so every drone flies exactly what its single-drone run with this seed flies.
+drones:
+  - {config: configs/tube_mppi_mcu.yaml, label: Tube-MPPI, color: [0.17, 0.63, 0.17, 1]}
+  - {config: configs/cem_mcu.yaml,       label: CEM,       color: [1.0, 0.5, 0.05, 1]}
+  - {config: configs/icem.yaml,          label: iCEM+LQR,  color: [0.84, 0.15, 0.16, 1]}
+  - {config: configs/mppi_mcu.yaml,      label: MPPI,      color: [0.12, 0.47, 0.71, 1]}
+  - {config: configs/minsnap.yaml,       label: MinSnap,   color: [0.55, 0.34, 0.29, 1]}
+  - {config: configs/dwa_mcu.yaml,       label: DWA,       color: [0.58, 0.4, 0.74, 1]}
+wind: {preset: strong}       # none | nominal | strong (one field shared by all drones)
+seed: 0                      # wind seed and every controller's sampling seed
+latency: mcu                 # mcu: replans wait for their estimated MCU solve time | off
+mcu_mflops: 100              # sustained MCU throughput for latency: mcu

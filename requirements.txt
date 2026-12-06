@@ -3,3 +3,5 @@ matplotlib
 mujoco>=3.0
 pyyaml
 cvxpy            # minsnap controller (min-snap QP, CBF-QP)
+imageio          # optional: MP4 output for multi_run --record (otherwise animated WebP)
+imageio-ffmpeg   # optional: as above

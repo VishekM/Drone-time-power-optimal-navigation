@@ -1,0 +1,27 @@
+{
+  "preset": "strong",
+  "model": "shear_field",
+  "mean": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "sigma": 1.15,
+  "theta": 0.85,
+  "params": {
+    "base_shear_strength": 6.0,
+    "shear_y0": 6.0,
+    "shear_width": 0.8,
+    "eddy_amp": 2.2,
+    "crossdraft_ratio": 1.1,
+    "crossdraft_x0": 5.5,
+    "crossdraft_ripple": 1.6,
+    "turbulence_sigma": 1.1,
+    "turbulence_dt": 0.05,
+    "initial_gust": [
+      2.0,
+      -1.5,
+      0.0
+    ]
+  }
+}

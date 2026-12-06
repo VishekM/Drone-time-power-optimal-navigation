@@ -1,0 +1,79 @@
+{
+  "seed": 0,
+  "wind": {
+    "preset": "strong"
+  },
+  "latency": false,
+  "mcu_mflops": 100.0,
+  "drones": [
+    {
+      "label": "Tube-MPPI",
+      "config": "configs/tube_mppi.yaml",
+      "color": [
+        0.17,
+        0.63,
+        0.17,
+        1
+      ],
+      "latency": null
+    },
+    {
+      "label": "CEM",
+      "config": "configs/cem.yaml",
+      "color": [
+        1.0,
+        0.5,
+        0.05,
+        1
+      ],
+      "latency": null
+    },
+    {
+      "label": "iCEM+LQR",
+      "config": "configs/icem.yaml",
+      "color": [
+        0.84,
+        0.15,
+        0.16,
+        1
+      ],
+      "latency": null
+    },
+    {
+      "label": "MPPI",
+      "config": "configs/default.yaml",
+      "color": [
+        0.12,
+        0.47,
+        0.71,
+        1
+      ],
+      "latency": null
+    },
+    {
+      "label": "MinSnap",
+      "config": "configs/minsnap.yaml",
+      "color": [
+        0.55,
+        0.34,
+        0.29,
+        1
+      ],
+      "latency": null
+    },
+    {
+      "label": "DWA",
+      "config": "configs/dwa.yaml",
+      "color": [
+        0.58,
+        0.4,
+        0.74,
+        1
+      ],
+      "latency": null
+    }
+  ],
+  "wall_s": 59.36161848200027,
+  "git_commit": "a9cfc7a",
+  "date": "2026-12-06T17:01:43"
+}

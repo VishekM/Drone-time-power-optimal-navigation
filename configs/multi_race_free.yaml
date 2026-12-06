@@ -1,0 +1,16 @@
+# Multi-drone "ghost race": the original controllers with free compute (the sim
+# waits for each planner), all on the same course at once in strong wind.
+#
+#   python -m mujoco_sim.multi_run --config configs/multi_race_free.yaml
+#
+# See configs/multi_race.yaml for the MCU-feasible line-up with compute latency.
+drones:
+  - {config: configs/tube_mppi.yaml, label: Tube-MPPI, color: [0.17, 0.63, 0.17, 1]}
+  - {config: configs/cem.yaml,       label: CEM,       color: [1.0, 0.5, 0.05, 1]}
+  - {config: configs/icem.yaml,      label: iCEM+LQR,  color: [0.84, 0.15, 0.16, 1]}
+  - {config: configs/default.yaml,   label: MPPI,      color: [0.12, 0.47, 0.71, 1]}
+  - {config: configs/minsnap.yaml,   label: MinSnap,   color: [0.55, 0.34, 0.29, 1]}
+  - {config: configs/dwa.yaml,       label: DWA,       color: [0.58, 0.4, 0.74, 1]}
+wind: {preset: strong}
+seed: 0
+latency: off

@@ -40,12 +40,26 @@ class DroneEnv:
         self.model = mujoco.MjModel.from_xml_string(self.xml)
         self.data = mujoco.MjData(self.model)
 
+        self._bind("")
+        self.wind = make_wind(cfg.wind)
+        self.battery = make_battery(cfg.battery, self.P)
+        self.reset()
+
+    def _bind(self, prefix: str) -> None:
+        """Look up this drone's body, joint, actuators and collision geom (prefix "" = the
+        single-drone model; "d3_" = drone 3 of a multi-drone scene, see multi_env.py)."""
+        cfg = self.cfg
+        self.prefix = prefix
         self.physics_dt = cfg.sim.physics_dt
         self.control_dt = cfg.sim.control_dt
         self.n_substeps = int(round(self.control_dt / self.physics_dt))
 
-        self.body_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "drone")
-        self.drone_geom = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, "drone_collision")
+        name = lambda t, n: mujoco.mj_name2id(self.model, t, prefix + n)   # noqa: E731
+        self.body_id = name(mujoco.mjtObj.mjOBJ_BODY, "drone")
+        self.drone_geom = name(mujoco.mjtObj.mjOBJ_GEOM, "drone_collision")
+        jnt = name(mujoco.mjtObj.mjOBJ_JOINT, "drone_root")
+        self._qa, self._va = int(self.model.jnt_qposadr[jnt]), int(self.model.jnt_dofadr[jnt])
+        self._ca = name(mujoco.mjtObj.mjOBJ_ACTUATOR, "m1")
         self._geom_label = {}   # geom id -> "gate2", "obstacle:pillar", "floor"
         for i, _ in enumerate(cfg.world.gates):
             for part in ("top", "bottom", "left", "right"):
@@ -67,10 +81,6 @@ class DroneEnv:
         self.bounds_lo = np.asarray(cfg.world.bounds_min, dtype=float)
         self.bounds_hi = np.asarray(cfg.world.bounds_max, dtype=float)
 
-        self.wind = make_wind(cfg.wind)
-        self.battery = make_battery(cfg.battery, self.P)
-        self.reset()
-
     # ------------------------------------------------------------------ API
     def reset(self, seed: int | None = None, state: np.ndarray | None = None) -> dict:
         """Reset to the configured start (or to a given 13-dim state)."""
@@ -79,6 +89,12 @@ class DroneEnv:
             self.set_state(state)
         rng = np.random.default_rng(self.cfg.sim.seed if seed is None else seed)
         self.wind.reset(rng)
+        self._reset_drone()
+        mujoco.mj_forward(self.model, self.data)
+        return self.observation()
+
+    def _reset_drone(self) -> None:
+        """Per-drone episode state (the model data and the wind are reset by the caller)."""
         self.battery.reset()
         self.u = hover_input(self.P)
         self.gate_index = 0
@@ -87,8 +103,6 @@ class DroneEnv:
         self.termination = None
         self.collisions: list[str] = []
         self.wind_now = np.zeros(3)
-        mujoco.mj_forward(self.model, self.data)
-        return self.observation()
 
     def step(self, u) -> tuple[dict, dict]:
         if self.done:
@@ -97,7 +111,7 @@ class DroneEnv:
         if not np.all(np.isfinite(u)):
             raise ValueError(f"non-finite motor command {u}")
         self.u = np.clip(u, self.P.f_min, self.P.f_max)
-        self.data.ctrl[:] = self.u
+        self.data.ctrl[self._ca:self._ca + 4] = self.u
 
         for _ in range(self.n_substeps):
             self.wind_now = self.wind.velocity(self.position, self.time)
@@ -107,6 +121,9 @@ class DroneEnv:
             if self.cfg.battery.enabled:
                 self.battery.step(self.u, self.physics_dt)
 
+        return self._after_step()
+
+    def _after_step(self) -> tuple[dict, dict]:
         events = self._update_progress()
         self._check_termination()
         info = {"events": events, "done": self.done, "termination": self.termination}
@@ -119,18 +136,19 @@ class DroneEnv:
 
     @property
     def position(self) -> np.ndarray:
-        return self.data.qpos[0:3].copy()
+        return self.data.qpos[self._qa:self._qa + 3].copy()
 
     def get_state(self) -> np.ndarray:
         """13-dim state [p, v, q, omega] in drone_spec.py conventions."""
-        q = self.data.qpos
-        v = self.data.qvel
+        q = self.data.qpos[self._qa:self._qa + 7]
+        v = self.data.qvel[self._va:self._va + 6]
         return np.concatenate([q[0:3], v[0:3], q[3:7], v[3:6]])
 
     def set_state(self, x: np.ndarray) -> None:
         x = np.asarray(x, dtype=float)
-        self.data.qpos[0:3], self.data.qpos[3:7] = x[0:3], x[6:10] / np.linalg.norm(x[6:10])
-        self.data.qvel[0:3], self.data.qvel[3:6] = x[3:6], x[10:13]
+        qa, va = self._qa, self._va
+        self.data.qpos[qa:qa + 3], self.data.qpos[qa + 3:qa + 7] = x[0:3], x[6:10] / np.linalg.norm(x[6:10])
+        self.data.qvel[va:va + 3], self.data.qvel[va + 3:va + 6] = x[3:6], x[10:13]
         mujoco.mj_forward(self.model, self.data)
 
     def observation(self) -> dict:
@@ -158,9 +176,9 @@ class DroneEnv:
     def _apply_aero_forces(self) -> None:
         f = np.zeros(3)
         if self.cfg.sim.use_drag:
-            q = self.data.qpos[3:7]
+            q = self.data.qpos[self._qa + 3:self._qa + 7]
             R = quat_to_rotmat(q)
-            v_rel = self.data.qvel[0:3] - self.wind_now
+            v_rel = self.data.qvel[self._va:self._va + 3] - self.wind_now
             f = R @ drag_force_body(v_rel, R, self.u, self.P)
         self.data.xfrc_applied[self.body_id, 0:3] = f   # world-frame force at the CoM
         self.data.xfrc_applied[self.body_id, 3:6] = 0.0
@@ -197,7 +215,7 @@ class DroneEnv:
         hits = self._contacts()
         self.collisions.extend(h for h in hits if h not in self.collisions)
         reason = None
-        if not np.all(np.isfinite(self.data.qpos)):
+        if not np.all(np.isfinite(self.data.qpos[self._qa:self._qa + 7])):
             reason = "unstable"
         elif hits and self.cfg.sim.terminate_on_collision:
             reason = f"collision:{hits[0]}"

@@ -1,0 +1,41 @@
+{
+  "all_identical": false,
+  "wall": [
+    {
+      "multi_config": "configs/multi_race.yaml",
+      "latency": "off",
+      "seed": 0,
+      "drones": 6,
+      "multi_wall_s": 27.307904350998797,
+      "single_wall_sum_s": 26.944144902996413,
+      "ratio_multi_over_singles": 1.0135005007326074
+    },
+    {
+      "multi_config": "configs/multi_race.yaml",
+      "latency": "mcu",
+      "seed": 0,
+      "drones": 6,
+      "multi_wall_s": 26.70302865099984,
+      "single_wall_sum_s": 27.432677811000758,
+      "ratio_multi_over_singles": 0.9734021897159335
+    },
+    {
+      "multi_config": "configs/multi_race_free.yaml",
+      "latency": "off",
+      "seed": 0,
+      "drones": 6,
+      "multi_wall_s": 48.942669273999854,
+      "single_wall_sum_s": 49.44921093499943,
+      "ratio_multi_over_singles": 0.9897563246931196
+    },
+    {
+      "multi_config": "configs/multi_race_free.yaml",
+      "latency": "mcu",
+      "seed": 0,
+      "drones": 6,
+      "multi_wall_s": 24.28243462499995,
+      "single_wall_sum_s": 24.831723188997785,
+      "ratio_multi_over_singles": 0.9778795631774275
+    }
+  ]
+}

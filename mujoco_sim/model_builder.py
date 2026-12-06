@@ -35,50 +35,71 @@ def gate_geom_name(i: int, part: str) -> str:
     return f"gate{i}_{part}"
 
 
-def build_mjcf(cfg: Config, P: CrazyflieParams) -> str:
-    w, s = cfg.world, cfg.sim
-    lo, hi = np.asarray(w.bounds_min, float), np.asarray(w.bounds_max, float)
-    centre, half = (lo + hi) / 2.0, (hi - lo) / 2.0
+def build_mjcf(cfg: Config, P: CrazyflieParams, drones: list[dict] | None = None) -> str:
+    """drones: None for the single drone (names drone, drone_collision, m1..m4). For several
+    drones in one scene, a list of {"prefix": "d0_", "rgba": [r, g, b, a]}: every name gets the
+    prefix, and drone collision geoms get contype 2 / conaffinity 1, so they collide with the
+    world (contype 1) but never with each other."""
+    if drones is None:
+        return _build(cfg, P, [{"prefix": "", "rgba": cfg.visual.drone_rgba, "contype": 1}])
+    return _build(cfg, P, [{**d, "contype": 2} for d in drones])
+
+
+def _drone_xml(cfg, P, prefix, rgba, contype):
+    w, vis = cfg.world, cfg.visual
     J = P.J
     arm_len = P.arm
-    vis = cfg.visual
-    k = float(vis.drone_scale)                  # visual-only scale for the drone's look
-    body_rgba = _v(vis.drone_rgba)
-
-    # ---- drone body ---------------------------------------------------------
+    k = float(vis.drone_scale)
+    body_rgba = _v(rgba)
     rotors, arms, sites, actuators = [], [], [], []
     for i, p in enumerate(motor_positions(P), start=1):
-        # Actuator sites stay at the real motor positions; only the visuals are scaled.
-        sites.append(f'<site name="motor{i}" pos="{_v(p)}" size="0.004"/>')
+        sites.append(f'<site name="{prefix}motor{i}" pos="{_v(p)}" size="0.004"/>')
         rotor_rgba = "0.2 0.9 1 0.55" if i in (1, 4) else "0.9 0.9 0.9 0.45"   # front rotors cyan
         rotors.append(
-            f'<geom name="rotor{i}" class="visual" type="cylinder" pos="{_v(k * (p + [0, 0, 0.006]))}" '
+            f'<geom name="{prefix}rotor{i}" class="visual" type="cylinder" pos="{_v(k * (p + [0, 0, 0.006]))}" '
             f'size="{0.023 * k:.9g} {0.001 * k:.9g}" rgba="{rotor_rgba}"/>')
         arms.append(
-            f'<geom name="arm{i}" class="visual" type="capsule" fromto="0 0 0 {_v(k * p)}" '
+            f'<geom name="{prefix}arm{i}" class="visual" type="capsule" fromto="0 0 0 {_v(k * p)}" '
             f'size="{0.003 * k:.9g}" rgba="{body_rgba}"/>')
         gear = [0, 0, 1, 0, 0, P.spin[i - 1] * P.c_yaw]
         actuators.append(
-            f'<motor name="m{i}" site="motor{i}" gear="{_v(gear)}" ctrllimited="true" '
+            f'<motor name="{prefix}m{i}" site="{prefix}motor{i}" gear="{_v(gear)}" ctrllimited="true" '
             f'ctrlrange="0 {P.f_max:.9g}"/>')
-
-    drone = f"""
-    <body name="drone" pos="{_v(w.start_pos)}" quat="{_v(yaw_quat(w.start_yaw_deg))}">
-      <freejoint name="drone_root"/>
+    body = f"""
+    <body name="{prefix}drone" pos="{_v(w.start_pos)}" quat="{_v(yaw_quat(w.start_yaw_deg))}">
+      <freejoint name="{prefix}drone_root"/>
       <inertial pos="0 0 0" mass="{P.m:.9g}"
                 fullinertia="{_v([J[0, 0], J[1, 1], J[2, 2], J[0, 1], J[0, 2], J[1, 2]])}"/>
-      <geom name="drone_collision" type="sphere" size="{cfg.drone.collision_radius:.9g}"
-            contype="1" conaffinity="1" rgba="0.2 0.6 1 0.08" group="3"/>
-      <geom name="hull" class="visual" type="box"
+      <geom name="{prefix}drone_collision" type="sphere" size="{cfg.drone.collision_radius:.9g}"
+            contype="{contype}" conaffinity="1" rgba="0.2 0.6 1 0.08" group="3"/>
+      <geom name="{prefix}hull" class="visual" type="box"
             size="{arm_len * 0.35 * k:.9g} {arm_len * 0.35 * k:.9g} {0.006 * k:.9g}" rgba="{body_rgba}"/>
-      <geom name="nose" class="visual" type="sphere" pos="{arm_len * 0.45 * k:.9g} 0 {0.004 * k:.9g}"
+      <geom name="{prefix}nose" class="visual" type="sphere" pos="{arm_len * 0.45 * k:.9g} 0 {0.004 * k:.9g}"
             size="{0.008 * k:.9g}" rgba="1 1 0.2 1"/>
       {''.join(arms)}
       {''.join(rotors)}
       {''.join(sites)}
-      <site name="imu" pos="0 0 0" size="0.003"/>
-      <camera name="fpv" pos="0.01 0 0.01" xyaxes="0 -1 0 0 0 1" fovy="90"/>
+      <site name="{prefix}imu" pos="0 0 0" size="0.003"/>
+      <camera name="{prefix}fpv" pos="0.01 0 0.01" xyaxes="0 -1 0 0 0 1" fovy="90"/>
     </body>"""
+    sensors = f"""
+    <framepos name="{prefix}pos" objtype="body" objname="{prefix}drone"/>
+    <framequat name="{prefix}quat" objtype="body" objname="{prefix}drone"/>
+    <framelinvel name="{prefix}linvel" objtype="body" objname="{prefix}drone"/>
+    <gyro name="{prefix}gyro" site="{prefix}imu"/>
+    <accelerometer name="{prefix}accel" site="{prefix}imu"/>"""
+    return body, "".join(actuators), sensors
+
+
+def _build(cfg: Config, P: CrazyflieParams, drones: list[dict]) -> str:
+    w, s = cfg.world, cfg.sim
+    lo, hi = np.asarray(w.bounds_min, float), np.asarray(w.bounds_max, float)
+    centre, half = (lo + hi) / 2.0, (hi - lo) / 2.0
+    vis = cfg.visual
+    parts = [_drone_xml(cfg, P, d["prefix"], d["rgba"], d["contype"]) for d in drones]
+    drone = "".join(p[0] for p in parts)
+    actuators = "".join(p[1] for p in parts)
+    sensors = "".join(p[2] for p in parts)
 
     # ---- gates (4 bars around the opening; opening normal = body +x) -------
     gates = []
@@ -143,7 +164,7 @@ def build_mjcf(cfg: Config, P: CrazyflieParams) -> str:
   </default>
   <worldbody>
     <light pos="{_v(centre + [0, 0, half[2] + 3])}" dir="0 0 -1" directional="true"/>
-    <camera name="overview" pos="{_v(cam_pos)}" mode="targetbody" target="drone"/>
+    <camera name="overview" pos="{_v(cam_pos)}" mode="targetbody" target="{drones[0]["prefix"]}drone"/>
     {floor}
     <site name="goal" pos="{_v(w.goal_pos)}" type="sphere" size="{w.goal_radius:.9g}" rgba="0.1 0.8 0.2 0.35"/>
     {''.join(gates)}
@@ -151,14 +172,9 @@ def build_mjcf(cfg: Config, P: CrazyflieParams) -> str:
     {drone}
   </worldbody>
   <actuator>
-    {''.join(actuators)}
+    {actuators}
   </actuator>
-  <sensor>
-    <framepos name="pos" objtype="body" objname="drone"/>
-    <framequat name="quat" objtype="body" objname="drone"/>
-    <framelinvel name="linvel" objtype="body" objname="drone"/>
-    <gyro name="gyro" site="imu"/>
-    <accelerometer name="accel" site="imu"/>
+  <sensor>{sensors}
   </sensor>
 </mujoco>
 """
