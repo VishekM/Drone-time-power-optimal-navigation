@@ -8,7 +8,8 @@
 
 Writes runs/<timestamp>_<controller>/ with run.npz, run_summary.json, run.png,
 dashboard.png (telemetry figure; shown live next to the viewer when visual.dashboard
-is on) and wind.json (the resolved wind actually used).
+is on), wind.json (the resolved wind actually used) and metrics.json (benchmark
+metrics, see mujoco_sim/metrics.py).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import DroneEnv, load_config
+from .metrics import MetricsRecorder
 from .wind import WIND_MODELS, WIND_PRESETS, format_wind, resolve_wind
 from .controllers import make_controller
 from .logger import EpisodeLogger
@@ -37,20 +39,31 @@ def set_wind(cfg, name: str) -> None:
         raise ValueError(f"--wind {name!r}: not a preset {sorted(WIND_PRESETS)} or model {sorted(WIND_MODELS)}")
 
 
-def run_episode(env, controller, logger, viewer=None, realtime=False, decor=None, dash=None):
+def run_episode(env, controller, logger, viewer=None, realtime=False, decor=None, dash=None, metrics=None,
+                verbose=True):
     obs = env.reset()
+    tic = time.perf_counter()
     controller.reset(obs)
+    if metrics is not None:
+        metrics.on_reset(time.perf_counter() - tic)
     if decor is not None:
         decor.reset()
     while not env.done:
         tic = time.perf_counter()
+        if metrics is not None:
+            metrics.before_compute()
         u = controller.compute(obs)
+        if metrics is not None:
+            metrics.after_compute(obs)
         obs, info = env.step(u)
+        if metrics is not None:
+            metrics.after_step(obs)
         logger.record(obs, u, info)
         if dash is not None:
             dash.update(obs, info)
-        for e in info["events"]:
-            print(f"  t={obs['t']:6.2f}s  {e}")
+        if verbose:
+            for e in info["events"]:
+                print(f"  t={obs['t']:6.2f}s  {e}")
         if viewer is not None:
             if not viewer.is_running():
                 break
@@ -105,6 +118,7 @@ def main(argv=None):
 
     controller = make_controller(cfg.controller.name, P, cfg.world, cfg.controller.params, env)
     logger = EpisodeLogger()
+    metrics = MetricsRecorder(env, controller)
     dash = None
     if cfg.visual.dashboard and not args.no_plot:
         from .dashboard import Dashboard
@@ -119,7 +133,7 @@ def main(argv=None):
                     follow_camera(viewer.cam, env, cfg.visual.follow_distance)
                 else:
                     overview_camera(viewer.cam, cfg)
-            run_episode(env, controller, logger, viewer, cfg.sim.realtime, decor, dash)
+            run_episode(env, controller, logger, viewer, cfg.sim.realtime, decor, dash, metrics)
             if dash is not None:
                 dash._redraw(final=True)
             print(f"episode ended: {env.termination}. Close the viewer window to finish.")
@@ -128,13 +142,15 @@ def main(argv=None):
                     dash.pump()
                 time.sleep(0.05)
     else:
-        run_episode(env, controller, logger, dash=dash)
+        run_episode(env, controller, logger, dash=dash, metrics=metrics)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = Path(args.out or Path(cfg.sim.output_dir) / f"{stamp}_{cfg.controller.name}")
     logger.save(out, env)
     with open(out / "wind.json", "w") as fh:
         json.dump(wind, fh, indent=2)
+    with open(out / "metrics.json", "w") as fh:
+        json.dump(metrics.summary(logger.summary(env)), fh, indent=2)
     if dash is not None:
         dash.save(out / "dashboard.png")      # before logger.plot, which switches matplotlib to Agg
         dash.close()

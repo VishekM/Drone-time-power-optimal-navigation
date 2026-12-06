@@ -1,0 +1,152 @@
+"""Per-episode benchmark metrics, recorded alongside run_episode.
+
+    rec = MetricsRecorder(env, controller)
+    run_episode(env, controller, logger, metrics=rec)
+    m = rec.summary(logger.summary(env))
+
+Recorded every control step:
+  - motor saturation: any motor at f_min or f_max (fraction of control steps)
+  - command jitter: mean over steps of the mean |delta thrust| across the 4 motors (N)
+  - wind speed at the drone (the wind the drag model actually used)
+  - clearance: physical surface-to-surface distance from the drone's collision
+    geom to the nearest world obstacle and gate frame (mj_geomDistance; negative
+    = penetration)
+Recorded around controller.compute():
+  - solve time: wall time of compute() calls that replanned (controller.plan_times
+    grew); every call for controllers without plan_times. Controller setup
+    (reset, e.g. the minsnap spline) is reported separately.
+  - plan deviation: how far the drone is from where the controller's own plan
+    said it would be.
+      * controllers with a tracking reference (ref_pos, e.g. minsnap's spline):
+        |p - ref_pos| at every replan;
+      * planners exposing plan_traj (MPPI, CEM, iCEM, Tube-MPPI, DWA): at each
+        replan, |p - prediction of the previous replan's plan for this time|,
+        i.e. the plan step that matches the time since that replan. For iCEM and
+        Tube-MPPI the plan starts at the nominal state, so this is the tracking
+        error to the nominal trajectory; for MPPI, CEM and DWA it is the
+        one-replan-ahead prediction error (the plan starts at the measured state).
+      * controllers without a plan (geometric): NaN.
+"""
+
+from __future__ import annotations
+
+import time
+
+import mujoco
+import numpy as np
+
+
+class MetricsRecorder:
+    def __init__(self, env, controller, clearance_cutoff: float = 3.0):
+        self.env, self.ctrl = env, controller
+        self.cutoff = float(clearance_cutoff)
+        lab = env._geom_label
+        self.obstacle_geoms = [g for g, n in lab.items() if n.startswith("obstacle")]
+        self.gate_geoms = [g for g, n in lab.items() if n.startswith("gate")]
+        self._fromto = np.zeros(6)
+
+    # ------------------------------------------------------------- hooks
+    def on_reset(self, setup_s: float) -> None:
+        self.setup_ms = 1e3 * setup_s
+        self.solve_ms, self.dev = [], []
+        self.sat, self.sat_hi, self.jitter, self.wind = [], [], [], []
+        self.clear_obs, self.clear_gate = np.inf, np.inf
+        self._prev_u = None
+        self._prev_plan = None                     # (t, plan positions, dt)
+
+    def _n_plans(self) -> int:
+        pt = getattr(self.ctrl, "plan_times", None)
+        return len(pt) if pt is not None else -1
+
+    def before_compute(self) -> None:
+        self._n_before = self._n_plans()
+        self._tic = time.perf_counter()
+
+    def after_compute(self, obs: dict) -> None:
+        dt = time.perf_counter() - self._tic
+        n = self._n_plans()
+        replanned = n < 0 or n > self._n_before
+        if not replanned:
+            return
+        self.solve_ms.append(1e3 * dt)
+        if n < 0:
+            return
+        t, p = obs["t"], obs["pos"]
+        ref = getattr(self.ctrl, "ref_pos", None)
+        if ref is not None:
+            self.dev.append(float(np.linalg.norm(p - ref)))
+            return
+        if self._prev_plan is not None:
+            t0, traj, pdt = self._prev_plan
+            j = int(round((t - t0) / pdt))
+            if 0 <= j < len(traj):
+                self.dev.append(float(np.linalg.norm(p - traj[j])))
+        plan = getattr(self.ctrl, "plan_traj", None)
+        pdt = getattr(self.ctrl, "dt", None)
+        if plan is not None and pdt:
+            self._prev_plan = (t, np.array(plan, float).copy(), float(pdt))
+
+    def after_step(self, obs: dict) -> None:
+        env, P = self.env, self.env.P
+        u = env.u
+        tol = 1e-6 * P.f_max
+        self.sat.append(bool(np.any(u >= P.f_max - tol) or np.any(u <= P.f_min + tol)))
+        self.sat_hi.append(bool(np.any(u >= P.f_max - tol)))
+        if self._prev_u is not None:
+            self.jitter.append(float(np.mean(np.abs(u - self._prev_u))))
+        self._prev_u = u.copy()
+        self.wind.append(float(np.linalg.norm(obs["wind"])))
+        m, d, dg = env.model, env.data, env.drone_geom
+        for g in self.obstacle_geoms:
+            self.clear_obs = min(self.clear_obs, mujoco.mj_geomDistance(m, d, dg, g, self.cutoff, self._fromto))
+        for g in self.gate_geoms:
+            self.clear_gate = min(self.clear_gate, mujoco.mj_geomDistance(m, d, dg, g, self.cutoff, self._fromto))
+
+    # ------------------------------------------------------------ summary
+    def summary(self, ep: dict) -> dict:
+        """Flat dict of metrics. ep = EpisodeLogger.summary(env)."""
+        env = self.env
+        ng = len(env.gate_centres)
+        misses = [0] * ng
+        for e in ep["events"]:
+            ev = e["event"]
+            if ev.startswith("gate") and ev.endswith("_missed"):
+                misses[int(ev[4:].split("_")[0])] += 1
+        f = lambda xs, fn, default=float("nan"): float(fn(xs)) if len(xs) else default   # noqa: E731
+        term = ep["termination"] or ""
+        coll = term.split(":", 1)[1] if term.startswith("collision:") else ""
+        p = env.position
+        out = {
+            "termination": term,
+            "success": bool(ep["success"]),
+            "time_s": ep["time_s"],
+            "energy_j": ep["energy_j"],
+            "mean_power_w": ep["mean_power_w"],
+            "gates_passed": ep["gates_passed"],
+            "num_gates": ep["num_gates"],
+            "completion": ep["gates_passed"] / max(ep["num_gates"], 1),
+            "collisions": len(ep["collisions"]),
+            "collision_object": coll,
+            "collision_t": ep["time_s"] if coll else float("nan"),
+            "collision_x": float(p[0]) if coll else float("nan"),
+            "collision_y": float(p[1]) if coll else float("nan"),
+            "collision_z": float(p[2]) if coll else float("nan"),
+            "gate_misses": int(sum(misses)),
+            "gates_missed_first_pass": int(sum(m > 0 for m in misses)),
+            **{f"misses_gate{k}": misses[k] for k in range(ng)},
+            "plan_dev_mean_m": f(self.dev, np.mean),
+            "plan_dev_max_m": f(self.dev, np.max),
+            "min_clearance_obstacle_m": float(self.clear_obs),
+            "min_clearance_gate_m": float(self.clear_gate),
+            "thrust_sat_frac": f(self.sat, np.mean),
+            "thrust_sat_max_frac": f(self.sat_hi, np.mean),
+            "solve_ms_mean": f(self.solve_ms, np.mean),
+            "solve_ms_p99": f(self.solve_ms, lambda x: np.percentile(x, 99)),
+            "setup_ms": self.setup_ms,
+            "cmd_jitter_mN": 1e3 * f(self.jitter, np.mean),
+            "wind_mean_mps": f(self.wind, np.mean),
+            "wind_peak_mps": f(self.wind, np.max),
+            "path_length_m": ep["path_length_m"],
+            "max_speed_mps": ep["max_speed_mps"],
+        }
+        return out
