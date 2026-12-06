@@ -1,0 +1,14 @@
+# MCU-feasible CEM: configs/cem.yaml with fewer rollouts, so that one replan fits
+# the 50 ms replan interval on an STM32H743 at a pessimistic 100 MFLOPS
+# (mujoco_sim/mcu.py). Everything else is inherited.
+#
+#   python -m mujoco_sim.run --config configs/cem_mcu.yaml --mcu-latency
+#
+# Cut: num_samples 220 -> 44 and num_iterations 4 -> 3 (880 -> 132 rollouts per
+# replan; elites max(5, 12 %) = 5). Estimated per replan: ~28 MFLOP (~290 ms) ->
+# ~4.3 MFLOP (~43 ms p99). Tried: 2 x 64 rollouts, which fits too but raced slower.
+extends: cem.yaml
+controller:
+  params:
+    num_samples: 44
+    num_iterations: 3

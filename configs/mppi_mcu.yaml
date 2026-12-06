@@ -1,0 +1,12 @@
+# MCU-feasible MPPI: configs/default.yaml with fewer rollouts, so that one replan
+# fits the 50 ms replan interval on an STM32H743 at a pessimistic 100 MFLOPS
+# (mujoco_sim/mcu.py). Everything else is inherited.
+#
+#   python -m mujoco_sim.run --config configs/mppi_mcu.yaml --mcu-latency
+#
+# Cut: num_samples 650 -> 128 (horizon 28 kept). Estimated per replan: ~21 MFLOP
+# (~210 ms) -> ~4 MFLOP (~42 ms p99). Working memory ~51 KB.
+extends: default.yaml
+controller:
+  params:
+    num_samples: 128

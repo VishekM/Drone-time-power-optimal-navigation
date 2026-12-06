@@ -1,0 +1,17 @@
+# MCU-feasible DWA: configs/dwa.yaml with fewer candidate arcs, so that one replan
+# fits the 50 ms replan interval on an STM32H743 at a pessimistic 100 MFLOPS
+# (mujoco_sim/mcu.py). Everything else is inherited.
+#
+#   python -m mujoco_sim.run --config configs/dwa_mcu.yaml --mcu-latency
+#
+# Cut: num_angles 36 -> 8 and num_magnitudes 8 -> 3, i.e. (8*3 + 1 + 3 pursuit)
+# x 3 vertical modes = 84 arcs instead of 876 (rollout length 16 kept). The
+# replans that also run the visibility Dijkstra set the p99, so the arc set has to
+# leave ~15 ms for them. Estimated per replan: ~29 MFLOP (~290 ms p99) -> ~4 MFLOP
+# (~40 ms p99). Tried: 12 x 3 (120 arcs, p99 ~52 ms, over budget), 12 x 2 (fits,
+# but raced ~6 s slower).
+extends: dwa.yaml
+controller:
+  params:
+    num_angles: 8
+    num_magnitudes: 3
