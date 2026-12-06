@@ -247,9 +247,29 @@ def config_from_dict(raw: dict) -> Config:
     return cfg
 
 
-def load_config(path: str | Path) -> Config:
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _load_raw(path: Path, seen=()) -> dict:
+    """YAML as a dict. "extends: other.yaml" (relative to this file) loads that file
+    first; keys given here override it, nested sections key by key."""
+    path = Path(path).resolve()
+    if path in seen:
+        raise ValueError(f"config extends loop: {path}")
     with open(path) as fh:
-        return config_from_dict(yaml.safe_load(fh))
+        raw = yaml.safe_load(fh) or {}
+    base = raw.pop("extends", None)
+    if base:
+        raw = _merge(_load_raw(path.parent / base, (*seen, path)), raw)
+    return raw
+
+
+def load_config(path: str | Path) -> Config:
+    return config_from_dict(_load_raw(Path(path)))
 
 
 def _validate(cfg: Config) -> None:

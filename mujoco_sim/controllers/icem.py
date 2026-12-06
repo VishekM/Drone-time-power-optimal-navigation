@@ -121,6 +121,7 @@ class ICEMController(MPPIController):
 
     def _plan_icem(self, pos0, vel0, acc0):
         p, K, T, s = self.params, self.K, self.T, self.shift
+        self.n_planner_runs += 1
         a = p["alpha_smooth"]
         mean = np.zeros((T, 3))
         mean[:-s] = self.U[s:]                              # warm start, shifted by one replan
@@ -179,3 +180,17 @@ class ICEMController(MPPIController):
         self.plan_traj = self.X_nom[k:, 0]                  # rest of the nominal (plotting)
         self.plan_power = self.nom_power[k:]
         return self._clip_u(u)
+
+    # --- compute latency (MPPIController._compute_latency) -------------------
+    def _planner_interval(self):
+        return int(self.params["replan_interval"]) * self.dt
+
+    def _run_planner(self, t, pos, vel, acc):
+        """iCEM replan; the 20 Hz LQR tracking of its nominal is MPPIController._follow."""
+        n = int(self.params["replan_interval"]) if self._job_t_prev is None else self._elapsed_steps(t)
+        self.shift = int(np.clip(n, 1, self.T - 1))          # warm start shifted by the real elapsed time
+        self._plan_icem(pos, vel, acc)
+        self.shift = int(self.params["replan_interval"])
+        self.plan_traj, self.plan_power = self.X_nom[:, 0], self.nom_power
+        return {"U": self.U.copy(), "Xp": self.X_nom[:, 0].copy(), "Xv": self.X_nom[:, 1].copy(),
+                "kp": self.kp, "kv": self.kv}

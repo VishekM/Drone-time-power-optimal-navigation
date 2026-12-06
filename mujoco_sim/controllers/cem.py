@@ -67,6 +67,7 @@ class CEMController(MPPIController):
     def plan(self, pos0, vel0, acc0=None):
         """One CEM replan (2D compute_control in 3D). Returns the first control."""
         p, K, T = self.params, self.K, self.T
+        self.n_planner_runs += 1
         acc0 = np.zeros(3) if acc0 is None else acc0
         a = p["alpha_smooth"]
         mean = self.U.copy()

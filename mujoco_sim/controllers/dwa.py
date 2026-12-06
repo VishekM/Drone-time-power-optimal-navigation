@@ -105,6 +105,7 @@ class DWAController(MPPIController):
 
     def _clearance(self, pts):
         """Min clearance (m) from drone body to world obstacles, per point (N, 3)."""
+        self.n_clear_pts = getattr(self, "n_clear_pts", 0) + len(pts)      # MCU compute model
         d = np.full(len(pts), np.inf)
         for s in self.obstacles:
             d = np.minimum(d, s.sdf(pts))
@@ -193,6 +194,7 @@ class DWAController(MPPIController):
         W[n + 1, 1:n + 1] = np.where(ok[n:], L[n:], np.inf)
         W[1:n + 1, 0], W[1:n + 1, n + 1] = W[0, 1:n + 1], W[n + 1, 1:n + 1]
         G = np.where(np.isfinite(W), W, 0.0)
+        self.n_dijkstra_nn = getattr(self, "n_dijkstra_nn", 0) + (n + 2) ** 2
         dist, pred = dijkstra(G, directed=False, indices=0, return_predecessors=True)
         if not np.isfinite(dist[n + 1]):
             return target
@@ -208,6 +210,7 @@ class DWAController(MPPIController):
     # ---------------------------------------------------------------- planner
     def plan(self, pos0, vel0, acc0=None):
         p, T = self.params, self.T
+        self.n_planner_runs += 1
         acc0 = np.zeros(3) if acc0 is None else acc0
         last = len(self.wp) - 1
         is_final = self.active == last
@@ -231,6 +234,7 @@ class DWAController(MPPIController):
         n_c, n_p, n_z = len(const_xy), len(fracs), len(self.z_gains)
         n_h = n_c + n_p
         K = n_h * n_z
+        self.n_arcs = K
         h_idx = np.tile(np.arange(n_h), n_z)                 # horizontal candidate per arc
         z_idx = np.repeat(np.arange(n_z), n_h)               # vertical mode per arc
         pursuit = h_idx >= n_c
@@ -266,9 +270,11 @@ class DWAController(MPPIController):
         i_act = self.active
 
         u0 = None
+        U_arcs = np.empty((K, T, 3))
         for t in range(T):
             prev = pos
             u = command(pos, vel)
+            U_arcs[:, t] = u
             if u0 is None:
                 u0 = u
             pos, vel, acc = self._step(pos, vel, acc, u, self.wind_est)
@@ -324,6 +330,7 @@ class DWAController(MPPIController):
 
         # For plotting / inspection
         self.plan_traj = trajs[best]
+        self.plan_U = U_arcs[best]                           # the arc's controls (latency mode)
         adm = np.flatnonzero(admissible)
         top = adm[np.argsort(score[adm])[-int(p["num_vis_samples"]):]] if len(adm) else np.arange(min(K, 22))
         self.sample_trajs = trajs[top]
@@ -334,3 +341,9 @@ class DWAController(MPPIController):
         self.plan_power = pw
         self.num_admissible = int(admissible.sum())
         return u
+
+    # --- compute latency (MPPIController._compute_latency) -------------------
+    def _run_planner(self, t, pos, vel, acc):
+        """DWA replan; until the next one is available the best arc's controls are flown."""
+        self.plan(pos, vel, acc)
+        return {"U": self.plan_U.copy()}

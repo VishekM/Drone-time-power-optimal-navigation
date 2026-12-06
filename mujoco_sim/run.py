@@ -5,6 +5,7 @@
     python -m mujoco_sim.run --config configs/default.yaml --dump-xml model.xml
     python -m mujoco_sim.run --config configs/cem.yaml --wind none     # same run, no wind
     python -m mujoco_sim.run --config configs/cem.yaml --wind nominal  # the original 2D wind
+    python -m mujoco_sim.run --config configs/cem.yaml --mcu-latency   # planner on an MCU (100 MFLOPS)
 
 Writes runs/<timestamp>_<controller>/ with run.npz, run_summary.json, run.png,
 dashboard.png (telemetry figure; shown live next to the viewer when visual.dashboard
@@ -85,6 +86,9 @@ def main(argv=None):
     ap.add_argument("--wind", choices=sorted(set(WIND_PRESETS) | set(WIND_MODELS)),
                     help="wind preset (none | nominal | strong), or a bare model name to "
                          "override wind.model (constant uses wind.mean)")
+    ap.add_argument("--mcu-latency", nargs="?", const=100.0, type=float, metavar="MFLOPS",
+                    help="simulate compute latency: each replan becomes available after its estimated "
+                         "STM32H743 solve time at MFLOPS (default 100, pessimistic; mujoco_sim/mcu.py)")
     ap.add_argument("--no-viewer", action="store_true")
     ap.add_argument("--no-plot", action="store_true")
     ap.add_argument("--out", help="output directory (default: sim.output_dir/<timestamp>)")
@@ -117,6 +121,12 @@ def main(argv=None):
     print(format_wind(wind))
 
     controller = make_controller(cfg.controller.name, P, cfg.world, cfg.controller.params, env)
+    if args.mcu_latency:
+        from .mcu import LatencyModel
+        if not hasattr(controller, "_compute_latency"):
+            raise SystemExit(f"--mcu-latency: {cfg.controller.name} has no compute-latency support")
+        controller.latency_model = LatencyModel(args.mcu_latency)
+        print(f"compute latency: {controller.latency_model} (replans wait for their estimated MCU solve time)")
     logger = EpisodeLogger()
     metrics = MetricsRecorder(env, controller)
     dash = None

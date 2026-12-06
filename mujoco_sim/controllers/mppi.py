@@ -56,6 +56,11 @@ def _combine(d_a, d_b):
 
 
 class _Shape:
+    # Work counters for the MCU compute model (mujoco_sim/mcu.py): points tested
+    # against the bounding box, and points that needed the exact distance.
+    n_pts = 0
+    n_exact = 0
+
     def __init__(self, name, centre, R, safety_margin):
         self.name = name
         self.c = np.asarray(centre, float)
@@ -88,7 +93,10 @@ class _Shape:
         q = np.abs(pts - self.aabb_c) - self.aabb_h
         d = np.linalg.norm(np.maximum(q, 0.0), axis=1)
         near = d < thresh
-        if np.any(near):
+        n = int(np.count_nonzero(near))
+        self.n_pts += len(pts)
+        if n:
+            self.n_exact += n
             d[near] = self.sdf(pts[near])
         return d
 
@@ -315,6 +323,11 @@ class MPPIController(GeometricController):
         "seed": 0,
     }
 
+    # Simulated compute latency (set by run / sweep --latency, not a YAML param):
+    # a callable (controller, counter delta) -> solve time in s, e.g.
+    # mcu.LatencyModel(100). None = the sim waits for the planner (free compute).
+    latency_model = None
+
     # ------------------------------------------------------------------ setup
     def reset(self, obs):
         p = self.params
@@ -371,6 +384,8 @@ class MPPIController(GeometricController):
         self.plan_power = np.zeros(self.T)
         self.plan_energy = 0.0
         self.plan_times = []
+        self.n_planner_runs = 0
+        self._lat_reset()
 
     def _build_scene(self):
         m, d = self.env.model, self.env.data
@@ -662,6 +677,7 @@ class MPPIController(GeometricController):
     def plan(self, pos0, vel0, acc0=None):
         """One MPPI update (2D compute_control in 3D). Returns the first control."""
         p, K, T = self.params, self.K, self.T
+        self.n_planner_runs += 1
         noise = self.rng.normal(0.0, self.sigma, size=(K, T, 3))
         Upert = self._clip_u(self.U[None] + noise)
         eff_noise = Upert - self.U[None]
@@ -770,6 +786,8 @@ class MPPIController(GeometricController):
         self._prev_pos = obs["pos"].copy()
 
     def compute(self, obs):
+        if self.latency_model is not None:
+            return self._compute_latency(obs)
         t, pos, vel = obs["t"], obs["pos"], obs["vel"]
         self._advance_waypoint(obs)
         if self._last_plan is not None:
@@ -786,4 +804,95 @@ class MPPIController(GeometricController):
             self._reset_sums()
             self.next_plan_t = t + self.dt
             self.plan_times.append(t)
+        return self.track_acceleration(self.u_hold, self.yaw, obs)
+
+    # ------------------------------------------------------ compute latency
+    # With latency_model set, a replan started at t0 (from the state at t0)
+    # becomes available only at t0 + its estimated solve time. Until then the
+    # controller keeps flying the previous plan: its control sequence indexed
+    # by the time since that plan started, plus its feedback to the nominal
+    # trajectory where it has one (Tube-MPPI, iCEM). The next replan starts when
+    # the planner is free: a planner slower than its interval falls behind
+    # (replans less often, on staler states) instead of the sim waiting for it.
+    # The 20 Hz low level (wind observer, plan following, CBF) and the 500 Hz
+    # attitude loop run on time. With a zero latency this reproduces compute().
+    def _lat_reset(self):
+        self._job = None                   # plan being computed (not yet available)
+        self._active = None                # plan being flown
+        self._next_job_t = -1.0
+        self._job_t_prev = None
+        self.latency_log = []              # solve time of every replan (s)
+        self.plan_age_log = []             # age of the plan flown, at every 20 Hz tick (s)
+
+    def _planner_interval(self):
+        return self.dt
+
+    def _elapsed_steps(self, t):
+        """Plan steps since the previous replan started (1 when it keeps up)."""
+        if self._job_t_prev is None:
+            return 1
+        return max(1, int(round((t - self._job_t_prev) / self.dt)))
+
+    def _shift_warm_start(self, m):
+        """Advance the warm start by m extra plan steps (plan() already shifts by one)."""
+        if m <= 0:
+            return
+        if m >= len(self.U):
+            self.U[:] = 0.0
+            return
+        self.U[:-m] = self.U[m:].copy()
+        self.U[-m:] = 0.0
+
+    def _run_planner(self, t, pos, vel, acc):
+        """One replan from the state at t. Returns the plan: control sequence U (n, 3) from t on,
+        optionally a nominal trajectory Xp, Xv (n+1, 3) with feedback gains kp, kv."""
+        self._shift_warm_start(self._elapsed_steps(t) - 1)
+        u0 = self.plan(pos, vel, acc)
+        return {"U": np.vstack([u0[None], self.U[:-1]])}
+
+    def _follow(self, plan, t, pos, vel):
+        k = int(np.floor((t - plan["t0"]) / self.dt + 1e-6))
+        k = min(max(k, 0), len(plan["U"]) - 1)
+        u = plan["U"][k]
+        if "Xp" in plan:
+            u = u + plan["kp"] * (plan["Xp"][k] - pos) + plan["kv"] * (plan["Xv"][k] - vel)
+        return self._clip_u(u)
+
+    def _compute_latency(self, obs):
+        from .. import mcu
+        t, pos, vel = obs["t"], obs["pos"], obs["vel"]
+        self._advance_waypoint(obs)
+        if self._last_plan is not None:
+            self._accumulate(obs)
+        tick = t >= self.next_plan_t - 1e-9                 # 20 Hz low-level tick
+        if tick:
+            if self.params["wind_source"] == "oracle":
+                self.wind_est = obs["wind"].copy()
+            else:
+                self._update_wind(t, vel)
+            self._last_plan = (t, vel.copy())
+            self._reset_sums()
+            self.next_plan_t = t + self.dt
+        new = False
+        if self._job is not None and t >= self._job["ready"] - 1e-9:
+            self._active, self._job, new = self._job, None, True
+        if self._job is None and t >= self._next_job_t - 1e-9:
+            a_now = obs["R"][:, 2] * np.sum(obs["u_prev"]) / self.P.m - np.array([0.0, 0.0, self.P.g])
+            c0 = mcu.snapshot(self)
+            plan = self._run_planner(t, pos, vel, a_now)
+            lat = float(self.latency_model(self, mcu.delta(c0, mcu.snapshot(self))))
+            plan.update(t0=t, ready=t + lat, latency=lat)
+            self._job_t_prev = t
+            self.plan_times.append(t)
+            self.latency_log.append(lat)
+            self._next_job_t = t + max(self._planner_interval(), lat)
+            if lat <= 0.0:
+                self._active, new = plan, True
+            else:
+                self._job = plan
+        if tick or new:
+            u = np.zeros(3) if self._active is None else self._follow(self._active, t, pos, vel)
+            self.u_hold = self.cbf_filter(pos, vel, u) if self.params["cbf"] else u
+            if tick:
+                self.plan_age_log.append(t - self._active["t0"] if self._active is not None else t)
         return self.track_acceleration(self.u_hold, self.yaw, obs)

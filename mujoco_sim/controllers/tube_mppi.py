@@ -142,9 +142,7 @@ class TubeMPPIController(MPPIController):
         cost += np.where(clear < eff, p["w_proximity"] * (1.0 + 0.16 * speed) * pen ** 2, 0.0)
         return cost, collided
 
-    def plan(self, pos0, vel0, acc0=None):
-        """One Tube-MPPI cycle: re-anchor, MPPI from the nominal state, ancillary feedback."""
-        acc0 = np.zeros(3) if acc0 is None else acc0
+    def _reanchor(self, pos0, vel0, acc0):
         err = pos0 - self.nom_pos
         e = float(np.linalg.norm(err[:2]))
         if e > self.reanchor_r:                           # pull x_nom onto the tube boundary
@@ -153,6 +151,11 @@ class TubeMPPIController(MPPIController):
             self.nom_acc = acc0.copy()
             self.reanchors += 1
 
+    def plan(self, pos0, vel0, acc0=None):
+        """One Tube-MPPI cycle: re-anchor, MPPI from the nominal state, ancillary feedback."""
+        acc0 = np.zeros(3) if acc0 is None else acc0
+        self._reanchor(pos0, vel0, acc0)
+
         u_nom = super().plan(self.nom_pos, self.nom_vel, self.nom_acc)
         u = u_nom + self.k_pos * (pos0 - self.nom_pos) + self.k_vel * (vel0 - self.nom_vel)
         self.tube_err = float(np.linalg.norm(pos0 - self.nom_pos))   # real vs nominal, same instant
@@ -160,3 +163,26 @@ class TubeMPPIController(MPPIController):
         self.nom_pos, self.nom_vel, self.nom_acc = self._step(
             self.nom_pos, self.nom_vel, self.nom_acc, u_nom, self.wind_est)
         return self._clip_u(u)
+
+    # --- compute latency (MPPIController._compute_latency) -------------------
+    def _run_planner(self, t, pos0, vel0, acc0):
+        """Replan from the nominal state at t (on the previous plan's nominal trajectory),
+        then return the new nominal trajectory; the ancillary feedback u = u_nom + K (x - x_nom)
+        runs at 20 Hz in MPPIController._follow."""
+        n = self._elapsed_steps(t)
+        prev = getattr(self, "_tube_plan", None) if self._job_t_prev is not None else None
+        if prev is not None:
+            k = min(n, len(prev["Xp"]) - 1)
+            self.nom_pos, self.nom_vel, self.nom_acc = prev["Xp"][k].copy(), prev["Xv"][k].copy(), prev["Xa"][k].copy()
+        self._shift_warm_start(n - 1)
+        self._reanchor(pos0, vel0, acc0)
+        u_nom = MPPIController.plan(self, self.nom_pos, self.nom_vel, self.nom_acc)
+        U = np.vstack([u_nom[None], self.U[:-1]])
+        T = len(U)
+        Xp, Xv, Xa = np.zeros((T + 1, 3)), np.zeros((T + 1, 3)), np.zeros((T + 1, 3))
+        Xp[0], Xv[0], Xa[0] = self.nom_pos, self.nom_vel, self.nom_acc
+        for i in range(T):
+            Xp[i + 1], Xv[i + 1], Xa[i + 1] = self._step(Xp[i], Xv[i], Xa[i], U[i], self.wind_est)
+        self.tube_err = float(np.linalg.norm(pos0 - self.nom_pos))
+        self._tube_plan = {"U": U, "Xp": Xp, "Xv": Xv, "Xa": Xa, "kp": -self.k_pos, "kv": -self.k_vel}
+        return dict(self._tube_plan)

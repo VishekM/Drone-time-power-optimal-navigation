@@ -370,6 +370,7 @@ class MinSnapLQRController(MPPIController):
     def plan(self, pos0, vel0, acc0=None):
         """One LQR step on the spline reference (called every plan_dt by compute)."""
         p, dt = self.params, self.dt
+        self.n_planner_runs += 1
         ref_p, ref_v, ref_a = (x[0] for x in self.evaluate(self.clock))
         err_p = pos0 - ref_p
         self.integral = np.clip(self.integral + err_p * dt, -p["integral_clip"], p["integral_clip"])
@@ -389,3 +390,8 @@ class MinSnapLQRController(MPPIController):
         self.plan_power = self.predicted_power(aa + self.c1 * relp + self.c2 * np.linalg.norm(relp, axis=1, keepdims=True) * relp)
         self.ref_pos = ref_p
         return u
+
+    # --- compute latency (MPPIController._compute_latency) -------------------
+    def _run_planner(self, t, pos, vel, acc):
+        """The 20 Hz LQR step on the spline (the spline itself is planned once, at reset)."""
+        return {"U": self.plan(pos, vel, acc)[None]}

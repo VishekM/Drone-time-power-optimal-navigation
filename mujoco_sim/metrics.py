@@ -26,6 +26,12 @@ Recorded around controller.compute():
         error to the nominal trajectory; for MPPI, CEM and DWA it is the
         one-replan-ahead prediction error (the plan starts at the measured state).
       * controllers without a plan (geometric): NaN.
+  - MCU estimate: FLOPs of every replan (mujoco_sim/mcu.py, from the work
+    counters) and the STM32H743 time at the pessimistic 100 MFLOPS.
+With simulated compute latency (controller.latency_model set):
+  - latency_ms: the solve time each replan was given; replans: how many ran
+  - plan_age_ms: at every 20 Hz tick, the age of the plan being flown (time
+    since the state it was planned from), i.e. how far the planner lags.
 """
 
 from __future__ import annotations
@@ -34,6 +40,8 @@ import time
 
 import mujoco
 import numpy as np
+
+from . import mcu
 
 
 class MetricsRecorder:
@@ -53,6 +61,8 @@ class MetricsRecorder:
         self.clear_obs, self.clear_gate = np.inf, np.inf
         self._prev_u = None
         self._prev_plan = None                     # (t, plan positions, dt)
+        self.mcu_flops = []
+        self._counts = hasattr(self.ctrl, "n_planner_runs") and mcu.kind(self.ctrl) != ""
 
     def _n_plans(self) -> int:
         pt = getattr(self.ctrl, "plan_times", None)
@@ -60,10 +70,15 @@ class MetricsRecorder:
 
     def before_compute(self) -> None:
         self._n_before = self._n_plans()
+        self._c0 = mcu.snapshot(self.ctrl) if self._counts else None
         self._tic = time.perf_counter()
 
     def after_compute(self, obs: dict) -> None:
         dt = time.perf_counter() - self._tic
+        if self._c0 is not None:
+            d = mcu.delta(self._c0, mcu.snapshot(self.ctrl))
+            if d["runs"] > 0:
+                self.mcu_flops.append(mcu.flops(self.ctrl, d)["total"] / d["runs"])
         n = self._n_plans()
         replanned = n < 0 or n > self._n_before
         if not replanned:
@@ -149,4 +164,24 @@ class MetricsRecorder:
             "path_length_m": ep["path_length_m"],
             "max_speed_mps": ep["max_speed_mps"],
         }
+        pess = mcu.MCU["mflops_pess"] * 1e6
+        fl = np.asarray(self.mcu_flops, float)
+        out.update({
+            "mcu_mflop_per_replan": f(fl, np.mean) / 1e6,
+            "mcu_ms_pess_mean": 1e3 * f(fl, np.mean) / pess,
+            "mcu_ms_pess_p99": 1e3 * f(fl, lambda x: np.percentile(x, 99)) / pess,
+            "mcu_ms_pess_max": 1e3 * f(fl, np.max) / pess,
+            "replan_budget_ms": 1e3 * mcu.planner_interval(self.ctrl) if self._counts else float("nan"),
+        })
+        lat = getattr(self.ctrl, "latency_log", None)
+        if getattr(self.ctrl, "latency_model", None) is not None and lat is not None:
+            age = getattr(self.ctrl, "plan_age_log", [])
+            out.update({
+                "replans": len(lat),
+                "replan_hz": len(lat) / max(ep["time_s"], 1e-9),
+                "latency_ms_mean": 1e3 * f(lat, np.mean),
+                "latency_ms_max": 1e3 * f(lat, np.max),
+                "plan_age_ms_mean": 1e3 * f(age, np.mean),
+                "plan_age_ms_max": 1e3 * f(age, np.max),
+            })
         return out
