@@ -1,0 +1,105 @@
+mppi: state at t=3.00s pos=[3.38 7.55 1.67] vel=[0.38 2.64 0.33]
+
+exact SDF, one point:          counted   mcu.py
+  quad_cp1                        128      136
+  circle_cp1_cp2                   39       40
+  triangle_centre                 108      110
+  circle_cp3_cp4                   39       40
+  pentagon_goal                   157      162
+  gate0                           171      163
+  gate1                           175      163
+  gate2                           175      163
+  gate3                           175      163
+
+per sample-step blocks:        counted   mcu.py
+  _step                            70       70
+  predicted_power                  20       20
+  _reached(with_miss)              92       94
+  cost-to-go                       64       80
+
+full rollout, K=2, T=28: counted 44,416  mcu.py 48,660  (model / counted = 1.10; exact SDF points 72, box tests 1008)
+
+cem: state at t=3.00s pos=[3.36 8.04 1.76] vel=[-0.79  2.11  0.29]
+
+exact SDF, one point:          counted   mcu.py
+  quad_cp1                        128      136
+  circle_cp1_cp2                   39       40
+  triangle_centre                 108      110
+  circle_cp3_cp4                   39       40
+  pentagon_goal                   157      162
+  gate0                           173      163
+  gate1                           173      163
+  gate2                           175      163
+  gate3                           173      163
+
+per sample-step blocks:        counted   mcu.py
+  _step                            70       70
+  predicted_power                  20       20
+  _reached(with_miss)              92       94
+  cost-to-go                       64       80
+
+full rollout, K=2, T=28: counted 44,982  mcu.py 49,188  (model / counted = 1.09; exact SDF points 83, box tests 1008)
+
+tube_mppi: state at t=3.00s pos=[3.35 8.41 1.69] vel=[0.39 3.08 0.78]
+
+exact SDF, one point:          counted   mcu.py
+  quad_cp1                        128      136
+  circle_cp1_cp2                   39       40
+  triangle_centre                 108      110
+  circle_cp3_cp4                   39       40
+  pentagon_goal                   152      162
+  gate0                           173      163
+  gate1                           174      163
+  gate2                           175      163
+  gate3                           174      163
+
+per sample-step blocks:        counted   mcu.py
+  _step                            70       70
+  predicted_power                  20       20
+  _reached(with_miss)              92       94
+  cost-to-go                       64       80
+
+full rollout, K=2, T=28: counted 44,483  mcu.py 47,268  (model / counted = 1.06; exact SDF points 39, box tests 1008)
+
+icem: state at t=3.00s pos=[3.51 8.82 1.77] vel=[-0.19  2.85  0.41]
+
+exact SDF, one point:          counted   mcu.py
+  quad_cp1                        128      136
+  circle_cp1_cp2                   39       40
+  triangle_centre                 108      110
+  circle_cp3_cp4                   39       40
+  pentagon_goal                   152      162
+  gate0                           173      163
+  gate1                           173      163
+  gate2                           175      163
+  gate3                           173      163
+
+per sample-step blocks:        counted   mcu.py
+  _step                            70       70
+  predicted_power                  20       20
+  _reached(with_miss)              92       94
+  cost-to-go                       64       80
+
+full rollout, K=2, T=28: counted 45,436  mcu.py 49,389  (model / counted = 1.09; exact SDF points 59, box tests 1008)
+
+dwa: state at t=3.00s pos=[1.71 5.53 1.46] vel=[ 1.21  1.6  -0.01]
+
+exact SDF, one point:          counted   mcu.py
+  quad_cp1                        133      136
+  circle_cp1_cp2                   39       40
+  triangle_centre                 104      110
+  circle_cp3_cp4                   39       40
+  pentagon_goal                   153      162
+  gate0                           171      163
+  gate1                           175      163
+  gate2                           175      163
+  gate3                           175      163
+
+per sample-step blocks:        counted   mcu.py
+  _step                            70       70
+  predicted_power                  20       20
+  _reached(with_miss)              92       94
+  cost-to-go                       25       20
+
+full rollout: not applicable (this controller has its own rollout loop; its command / wall terms are hand-counted only)
+

@@ -1,0 +1,114 @@
+FLOP-equivalents per replan (mujoco_sim/mcu.py). Weights: divide = sqrt = 4, exp = 10, Gaussian sample = 10, everything else 1.
+MCU: {"name": "STM32H743 (Cortex-M7, 480 MHz, FPU)", "clock_mhz": 480, "mflops_pess": 100.0, "mflops_opt": 300.0, "sram_kb": 1024, "sram_usable_kb": 512, "flash_kb": 2048}
+
+Building blocks (per sample and step unless noted):
+  step                     70
+  power                    22
+  reached                  98
+  ctg_geodesic             80
+  ctg_euclid               20
+  stage                    32
+  obs_base_mppi            32
+  obs_post_mppi            8
+  band_penalty_mppi        8
+  obs_base_tube            66
+  obs_post_tube_obstacle   3
+  obs_post_tube_gate       8
+  band_penalty_tube_gate   7
+  aabb                     22
+  clip                     21
+  sample_mppi              96
+  update_mppi              6
+  weight_mppi              15
+  terminal                 90
+  dwa_command              60
+  dwa_walls                19
+  dwa_post_shape           6
+  dwa_arc_score            107
+  dwa_candidate            10
+  spline_eval              200
+  minsnap_lqr              73
+  cbf_qp                   10000
+  observer_tick            90
+  attitude_step            174
+  accumulate_step          146
+
+[mppi]  K*T*(step+power+reached+ctg+stage+obs_base+S*obs_post + sample + update) + K*(weight+terminal) + T*(step+power+clip) + N_box*aabb + sum_s N_exact_s*sdf_s
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 650, 'T': 28, 'I': 1}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 18,506,477  p99 21,163,616  max 21,511,994
+    mean terms: bounding-box tests=7,207,200, exact SDFs=1,824,872, band penalties=120,991, rollout dynamics + cost=7,425,600, sampling=1,747,200, update=177,450, nominal=3,164
+    working memory (float32 words): {'control samples (K*T*3)': 54600, 'rollout state + cost (16*K)': 10400, 'nominal / mean / std': 261, 'weights (K)': 650}
+    static tables (float32 words): {'geodesic field (waypoints*grid)': 131769}
+
+[cem]  I*[K*T*(step+power+reached+ctg+stage+obs_base+S*obs_post + sample) + K*terminal + K log2 K + elite(E,T)] + T*(step+power+clip) + N_box*aabb + sum_s N_exact_s*sdf_s
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 220, 'T': 28, 'I': 4, 'E': 26}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 25,090,633  p99 28,638,547  max 29,038,428
+    mean terms: bounding-box tests=9,757,440, exact SDFs=2,683,188, band penalties=175,162, rollout dynamics + cost=10,053,120, sampling=2,291,520, update=127,040, nominal=3,164
+    working memory (float32 words): {'control samples (K*T*3)': 18480, 'rollout state + cost (16*K)': 3520, 'nominal / mean / std': 261, 'elites': 26}
+    static tables (float32 words): {'geodesic field (waypoints*grid)': 131769}
+
+[tube_mppi]  K*T*(step+power+reached+ctg+stage+obs_base+S*obs_post + sample + update) + K*(weight+terminal) + T*(step+power+clip) + N_box*aabb + sum_s N_exact_s*sdf_s
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 650, 'T': 28, 'I': 1}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 19,496,137  p99 22,412,234  max 22,828,888
+    mean terms: bounding-box tests=7,207,200, exact SDFs=2,704,589, band penalties=67,094, rollout dynamics + cost=7,589,400, sampling=1,747,200, update=177,450, nominal=3,204
+    working memory (float32 words): {'control samples (K*T*3)': 54600, 'rollout state + cost (16*K)': 10400, 'nominal / mean / std': 261, 'weights (K)': 650}
+    static tables (float32 words): {'geodesic field (waypoints*grid)': 131769}
+
+[icem]  I*[K*T*(step+power+reached+ctg+stage+obs_base+S*obs_post) + (K-keep)*(colored(T) + T*clip) + K*T*3 randn + K*terminal + K log2 K + elite(E,T)] + keep*colored(shift) + T*(step+power+clip) + N_box*aabb + sum_s N_exact_s*sdf_s ; colored(T) = 3*(2*(T/2+1)*randn + IRFFT(T) + ...), IRFFT(T) = 2.5 T log2 T
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 72, 'T': 28, 'I': 3, 'E': 10}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 6,504,847  p99 7,809,034  max 7,871,217
+    mean terms: bounding-box tests=2,395,008, exact SDFs=672,668, band penalties=45,792, rollout dynamics + cost=2,467,584, sampling=885,243, update=35,389, nominal=3,164
+    working memory (float32 words): {'control samples (K*T*3)': 6048, 'rollout state + cost (16*K)': 1152, 'nominal / mean / std': 261, 'elites': 850, 'kept elites': 336, 'FFT scratch': 180}
+    static tables (float32 words): {'geodesic field (waypoints*grid)': 131769}
+
+[dwa]  A*T*(command+step+reached+walls+S*post) + A*(score+candidate) + T*power + N_box*aabb + sum_s N_exact_s*sdf_s + N_vis*(9 + sum_obs sdf + n_obs + 1) + 3*N_dijkstra^2 ; A = arcs = (angles*magnitudes + 1 + pursuits) * z_modes
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 876, 'T': 16, 'I': 1}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 19,795,474  p99 28,991,417  max 29,406,864
+    mean terms: bounding-box tests=5,550,336, exact SDFs=9,065,516, rollout dynamics + cost=4,218,816, update=102,940, subgoal visibility=857,866
+    working memory (float32 words): {'arc state + scores (26*A)': 22776, 'best arc controls': 48, 'visibility graph (n^2)': 2704}
+    static tables (float32 words): {}
+
+[minsnap]  spline_eval + LQR (per 20 Hz tick); the spline QP is solved once before the race
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 1, 'T': 1, 'I': 1, 'segments': 27}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 273  p99 273  max 273
+    mean terms: bounding-box tests=0, exact SDFs=0, spline + LQR=273
+    working memory (float32 words): {'spline coefficients + knots': 756}
+    static tables (float32 words): {}
+
+[mppi_mcu]  K*T*(step+power+reached+ctg+stage+obs_base+S*obs_post + sample + update) + K*(weight+terminal) + T*(step+power+clip) + N_box*aabb + sum_s N_exact_s*sdf_s
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 128, 'T': 28, 'I': 1}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 3,643,669  p99 4,220,171  max 4,339,031
+    mean terms: bounding-box tests=1,419,264, exact SDFs=355,974, band penalties=23,987, rollout dynamics + cost=1,462,272, sampling=344,064, update=34,944, nominal=3,164
+    working memory (float32 words): {'control samples (K*T*3)': 10752, 'rollout state + cost (16*K)': 2048, 'nominal / mean / std': 261, 'weights (K)': 128}
+    static tables (float32 words): {'geodesic field (waypoints*grid)': 131769}
+
+[cem_mcu]  I*[K*T*(step+power+reached+ctg+stage+obs_base+S*obs_post + sample) + K*terminal + K log2 K + elite(E,T)] + T*(step+power+clip) + N_box*aabb + sum_s N_exact_s*sdf_s
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 44, 'T': 28, 'I': 3, 'E': 5}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 3,775,575  p99 4,321,225  max 4,512,812
+    mean terms: bounding-box tests=1,463,616, exact SDFs=408,287, band penalties=26,635, rollout dynamics + cost=1,507,968, sampling=343,728, update=22,177, nominal=3,164
+    working memory (float32 words): {'control samples (K*T*3)': 3696, 'rollout state + cost (16*K)': 704, 'nominal / mean / std': 261, 'elites': 5}
+    static tables (float32 words): {'geodesic field (waypoints*grid)': 131769}
+
+[tube_mppi_mcu]  K*T*(step+power+reached+ctg+stage+obs_base+S*obs_post + sample + update) + K*(weight+terminal) + T*(step+power+clip) + N_box*aabb + sum_s N_exact_s*sdf_s
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 128, 'T': 28, 'I': 1}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 3,826,154  p99 4,492,616  max 4,573,014
+    mean terms: bounding-box tests=1,419,264, exact SDFs=517,512, band penalties=12,637, rollout dynamics + cost=1,494,528, sampling=344,064, update=34,944, nominal=3,204
+    working memory (float32 words): {'control samples (K*T*3)': 10752, 'rollout state + cost (16*K)': 2048, 'nominal / mean / std': 261, 'weights (K)': 128}
+    static tables (float32 words): {'geodesic field (waypoints*grid)': 131769}
+
+[dwa_mcu]  A*T*(command+step+reached+walls+S*post) + A*(score+candidate) + T*power + N_box*aabb + sum_s N_exact_s*sdf_s + N_vis*(9 + sum_obs sdf + n_obs + 1) + 3*N_dijkstra^2 ; A = arcs = (angles*magnitudes + 1 + pursuits) * z_modes
+    sizes: {'S_shapes': 9, 'n_obstacles': 5, 'K': 84, 'T': 16, 'I': 1}
+    exact SDF cost per point: quad_cp1=136, circle_cp1_cp2=40, triangle_centre=110, circle_cp3_cp4=40, pentagon_goal=162, gate0=163, gate1=163, gate2=163, gate3=163
+    FLOPs/replan mean 2,735,645  p99 4,000,844  max 4,024,394
+    mean terms: bounding-box tests=532,224, exact SDFs=894,151, rollout dynamics + cost=404,544, update=10,276, subgoal visibility=894,450
+    working memory (float32 words): {'arc state + scores (26*A)': 2184, 'best arc controls': 48, 'visibility graph (n^2)': 2704}
+    static tables (float32 words): {}

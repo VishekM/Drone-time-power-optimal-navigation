@@ -1,0 +1,55 @@
+{
+  "command": "python -m mujoco_sim.sweep --configs configs/default.yaml configs/cem.yaml configs/tube_mppi.yaml configs/icem.yaml configs/dwa.yaml configs/minsnap.yaml configs/mppi_mcu.yaml configs/cem_mcu.yaml configs/tube_mppi_mcu.yaml configs/dwa_mcu.yaml --wind strong --latency off mcu --num-seeds 20 --jobs 22 --out results/benchmark_mcu_20261206",
+  "date": "2026-12-06T16:02:30",
+  "git_commit": "4689338",
+  "git_dirty": false,
+  "configs": [
+    "configs/default.yaml",
+    "configs/cem.yaml",
+    "configs/tube_mppi.yaml",
+    "configs/icem.yaml",
+    "configs/dwa.yaml",
+    "configs/minsnap.yaml",
+    "configs/mppi_mcu.yaml",
+    "configs/cem_mcu.yaml",
+    "configs/tube_mppi_mcu.yaml",
+    "configs/dwa_mcu.yaml"
+  ],
+  "winds": [
+    "strong"
+  ],
+  "param": null,
+  "values": [
+    null
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "jobs": 22,
+  "latency": [
+    "off",
+    "mcu"
+  ],
+  "latency_mflops": 100.0,
+  "wind_consistent_per_label": true,
+  "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful runs only; all other metrics average all runs. solve_ms is wall time with 22 runs in parallel on this machine: compare controllers within this run only."
+}

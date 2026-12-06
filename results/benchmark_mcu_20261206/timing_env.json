@@ -1,0 +1,52 @@
+{
+  "cpu_model": "Intel(R) Core(TM) Ultra 9 275HX",
+  "pinned_cpu": 3,
+  "logical_cpus": 24,
+  "governor_before": "powersave",
+  "governor_attempt": "sysfs write failed: PermissionError; cpupower exit 1: Subcommand frequency-set needs root privileges",
+  "governor_in_use": "powersave",
+  "energy_performance_preference": "performance",
+  "scaling_driver": "intel_pstate",
+  "max_freq_khz": "6800000",
+  "python": "3.11.17",
+  "numpy": "2.4.6",
+  "mujoco": "3.15.0",
+  "platform": "Linux-6.8.0-138-generic-x86_64-with-glibc2.35",
+  "blas": {
+    "name": "scipy-openblas",
+    "found": true,
+    "version": "0.3.31.188.0",
+    "detection method": "pkgconfig",
+    "include directory": "/opt/_internal/cpython-3.11.14/lib/python3.11/site-packages/scipy_openblas64/include",
+    "lib directory": "/opt/_internal/cpython-3.11.14/lib/python3.11/site-packages/scipy_openblas64/lib",
+    "openblas configuration": "OpenBLAS 0.3.31.188.0  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+    "pc file directory": "/project/.openblas"
+  },
+  "thread_env": {
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1",
+    "BLIS_NUM_THREADS": "1"
+  },
+  "git_commit": "885f0d3",
+  "git_dirty": false,
+  "date": "2026-12-06T15:49:18",
+  "mcu": {
+    "name": "STM32H743 (Cortex-M7, 480 MHz, FPU)",
+    "clock_mhz": 480,
+    "mflops_pess": 100.0,
+    "mflops_opt": 300.0,
+    "sram_kb": 1024,
+    "sram_usable_kb": 512,
+    "flash_kb": 2048
+  },
+  "op_weights": {
+    "div": 4,
+    "sqrt": 4,
+    "exp": 10,
+    "randn": 10
+  },
+  "command": "python -m mujoco_sim.timing --configs configs/default.yaml configs/cem.yaml configs/tube_mppi.yaml configs/icem.yaml configs/dwa.yaml configs/minsnap.yaml configs/mppi_mcu.yaml configs/cem_mcu.yaml configs/tube_mppi_mcu.yaml configs/dwa_mcu.yaml --seeds 0 1 2 --wind strong --cpu 3 --out results/benchmark_mcu_20261206"
+}
