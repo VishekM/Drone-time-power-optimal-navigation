@@ -82,6 +82,13 @@ def _try_governor(cpu: int) -> dict:
             "max_freq_khz": _read(f.parent / "cpuinfo_max_freq")}
 
 
+def _git(args):
+    try:
+        return subprocess.run(["git", *args], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
+
+
 def _env_info(cpu: int) -> dict:
     import mujoco
     model = ""
@@ -104,6 +111,8 @@ def _env_info(cpu: int) -> dict:
             "python": platform.python_version(), "numpy": np.__version__, "mujoco": mujoco.__version__,
             "platform": platform.platform(), "blas": blas,
             "thread_env": {v: os.environ.get(v) for v in _THREAD_VARS},
+            "git_commit": _git(["rev-parse", "--short", "HEAD"]),
+            "git_dirty": bool(_git(["status", "--porcelain", "--untracked-files=no"])),
             "date": datetime.now().isoformat(timespec="seconds")}
 
 
