@@ -1,0 +1,68 @@
+{
+  "none": {
+    "mean": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "model": "none",
+    "params": {},
+    "preset": "none",
+    "sigma": 0.0,
+    "theta": 1.0
+  },
+  "nominal": {
+    "mean": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "model": "shear_field",
+    "params": {
+      "base_shear_strength": 3.6,
+      "crossdraft_ratio": 0.75,
+      "crossdraft_ripple": 0.65,
+      "crossdraft_x0": 5.5,
+      "eddy_amp": 0.85,
+      "initial_gust": [
+        0.4,
+        -0.3,
+        0.0
+      ],
+      "shear_width": 2.6,
+      "shear_y0": 6.0,
+      "turbulence_dt": 0.05,
+      "turbulence_sigma": 0.35
+    },
+    "preset": "nominal",
+    "sigma": 1.15,
+    "theta": 0.85
+  },
+  "strong": {
+    "mean": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "model": "shear_field",
+    "params": {
+      "base_shear_strength": 6.0,
+      "crossdraft_ratio": 1.1,
+      "crossdraft_ripple": 1.6,
+      "crossdraft_x0": 5.5,
+      "eddy_amp": 2.2,
+      "initial_gust": [
+        2.0,
+        -1.5,
+        0.0
+      ],
+      "shear_width": 0.8,
+      "shear_y0": 6.0,
+      "turbulence_dt": 0.05,
+      "turbulence_sigma": 1.1
+    },
+    "preset": "strong",
+    "sigma": 1.15,
+    "theta": 0.85
+  }
+}

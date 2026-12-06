@@ -1,0 +1,49 @@
+{
+  "command": "python -m mujoco_sim.sweep --configs configs/default.yaml configs/cem.yaml configs/icem.yaml configs/tube_mppi.yaml configs/minsnap.yaml configs/dwa.yaml configs/geometric.yaml --wind none nominal strong --num-seeds 20 --jobs 22 --out results/benchmark_20261206",
+  "date": "2026-12-06T14:47:55",
+  "git_commit": "e3688d4",
+  "git_dirty": false,
+  "configs": [
+    "configs/default.yaml",
+    "configs/cem.yaml",
+    "configs/icem.yaml",
+    "configs/tube_mppi.yaml",
+    "configs/minsnap.yaml",
+    "configs/dwa.yaml",
+    "configs/geometric.yaml"
+  ],
+  "winds": [
+    "none",
+    "nominal",
+    "strong"
+  ],
+  "param": null,
+  "values": [
+    null
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "jobs": 22,
+  "wind_consistent_per_label": true,
+  "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful runs only; all other metrics average all runs. solve_ms is wall time with 22 runs in parallel on this machine: compare controllers within this run only."
+}
