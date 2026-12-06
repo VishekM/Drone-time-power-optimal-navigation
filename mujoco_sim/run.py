@@ -3,10 +3,12 @@
     python -m mujoco_sim.run --config configs/default.yaml
     python -m mujoco_sim.run --config configs/default.yaml --no-viewer --controller template
     python -m mujoco_sim.run --config configs/default.yaml --dump-xml model.xml
+    python -m mujoco_sim.run --config configs/cem.yaml --wind none     # same run, no wind
+    python -m mujoco_sim.run --config configs/cem.yaml --wind nominal  # the original 2D wind
 
-Writes runs/<timestamp>_<controller>/ with run.npz, run_summary.json, run.png and
+Writes runs/<timestamp>_<controller>/ with run.npz, run_summary.json, run.png,
 dashboard.png (telemetry figure; shown live next to the viewer when visual.dashboard
-is on).
+is on) and wind.json (the resolved wind actually used).
 """
 
 from __future__ import annotations
@@ -18,9 +20,21 @@ from datetime import datetime
 from pathlib import Path
 
 from . import DroneEnv, load_config
+from .wind import WIND_MODELS, WIND_PRESETS, format_wind, resolve_wind
 from .controllers import make_controller
 from .logger import EpisodeLogger
 from .visuals import SceneDecorator, follow_camera, overview_camera
+
+
+def set_wind(cfg, name: str) -> None:
+    """Apply a --wind value: a preset name (none | nominal | strong) selects that
+    preset; a bare model name (constant | ou_gust | shear_field) overrides the model."""
+    if name in WIND_PRESETS:
+        cfg.wind.preset, cfg.wind.model = name, None
+    elif name in WIND_MODELS:
+        cfg.wind.model = name
+    else:
+        raise ValueError(f"--wind {name!r}: not a preset {sorted(WIND_PRESETS)} or model {sorted(WIND_MODELS)}")
 
 
 def run_episode(env, controller, logger, viewer=None, realtime=False, decor=None, dash=None):
@@ -55,6 +69,9 @@ def main(argv=None):
     ap.add_argument("--controller", help="override controller.name")
     ap.add_argument("--duration", type=float, help="override sim.duration (s)")
     ap.add_argument("--seed", type=int, help="override sim.seed")
+    ap.add_argument("--wind", choices=sorted(set(WIND_PRESETS) | set(WIND_MODELS)),
+                    help="wind preset (none | nominal | strong), or a bare model name to "
+                         "override wind.model (constant uses wind.mean)")
     ap.add_argument("--no-viewer", action="store_true")
     ap.add_argument("--no-plot", action="store_true")
     ap.add_argument("--out", help="output directory (default: sim.output_dir/<timestamp>)")
@@ -68,6 +85,8 @@ def main(argv=None):
         cfg.sim.duration = args.duration
     if args.seed is not None:
         cfg.sim.seed = args.seed
+    if args.wind:
+        set_wind(cfg, args.wind)
     if args.no_viewer:
         cfg.sim.viewer = False
 
@@ -80,7 +99,9 @@ def main(argv=None):
     P = env.P
     print(f"drone: m={P.m * 1e3:.1f} g  f_max={P.f_max:.3f} N/motor  T/W={P.thrust_to_weight:.2f}")
     print(f"sim:   physics {1 / env.physics_dt:.0f} Hz, control {1 / env.control_dt:.0f} Hz, "
-          f"{len(env.gate_centres)} gates, {len(cfg.world.obstacles)} obstacles, wind={cfg.wind.model}")
+          f"{len(env.gate_centres)} gates, {len(cfg.world.obstacles)} obstacles")
+    wind = resolve_wind(cfg.wind)
+    print(format_wind(wind))
 
     controller = make_controller(cfg.controller.name, P, cfg.world, cfg.controller.params, env)
     logger = EpisodeLogger()
@@ -112,6 +133,8 @@ def main(argv=None):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = Path(args.out or Path(cfg.sim.output_dir) / f"{stamp}_{cfg.controller.name}")
     logger.save(out, env)
+    with open(out / "wind.json", "w") as fh:
+        json.dump(wind, fh, indent=2)
     if dash is not None:
         dash.save(out / "dashboard.png")      # before logger.plot, which switches matplotlib to Agg
         dash.close()

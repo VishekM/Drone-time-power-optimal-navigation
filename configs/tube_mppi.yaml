@@ -85,20 +85,19 @@ world:
       vertices: [[8.2, 7.8], [9.6, 7.6], [10.1, 8.8], [9.0, 9.6], [8.0, 8.9]]
 
 wind:
-  # 2D StochasticWindShearField, ported as mujoco_sim/wind.py:ShearFieldWind.
-  # Horizontal only (wind z = 0). Average strength over the arena is about 3-4 m/s.
-  model: shear_field              # none | constant | ou_gust | shear_field
-  mean: [0.0, 0.0, 0.0]           # m/s, world frame, added on top
-  sigma: 1.15                     # OU gust intensity (2D gust_sigma)
-  theta: 0.85                     # OU mean reversion, 1/s (2D ou_theta)
-  params:
-    base_shear_strength: 3.6      # m/s
-    turbulence_sigma: 0.35        # m/s, white noise added to wx, wy
-    turbulence_dt: 0.05           # resample period = 2D sim step
-    initial_gust: [0.4, -0.3, 0.0]   # OU state [gx, gy, shear_mod] at t = 0
-    # Shape constants, as in the 2D code (defaults shown):
-    # shear_y0: 6.0, shear_width: 2.6, eddy_amp: 0.85,
-    # crossdraft_ratio: 0.75, crossdraft_x0: 5.5, crossdraft_ripple: 0.65
+  # Named preset from mujoco_sim/wind.py:WIND_PRESETS (or --wind on the command line):
+  #   none     no wind
+  #   nominal  the 2D sim's shear field (~4.4 m/s mean, gusts to ~10 m/s)
+  #   strong   narrower shear layer, bigger eddies and cross-draft, 3x turbulence
+  #            (~6.9 m/s mean, gusts to ~15 m/s)
+  # Each run prints the resolved wind and saves it as wind.json in the run folder.
+  preset: strong
+  # Optional overrides on top of the preset (they do apply; leave out to use the preset):
+  # model: shear_field            # none | constant | ou_gust | shear_field
+  # mean: [0.0, 0.0, 0.0]         # m/s, added on top
+  # sigma: 1.15                   # OU gust intensity
+  # theta: 0.85                   # OU mean reversion, 1/s
+  params: {}                      # e.g. {base_shear_strength: 8.0, turbulence_sigma: 0.5}
 
 battery:
   # Crazyflie 1S pack (PLACEHOLDER electrical values: calibrate against measured

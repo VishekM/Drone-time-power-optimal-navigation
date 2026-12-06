@@ -95,11 +95,15 @@ class WorldConfig:
 # ---------------------------------------------------------------------------
 @dataclass
 class WindConfig:
-    model: str = "none"                              # none | constant | ou_gust
-    mean: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # m/s, world frame
-    sigma: float = 0.0             # OU gust intensity (m/s per sqrt(s))
-    theta: float = 1.0             # OU mean-reversion rate (1/s)
-    params: dict = field(default_factory=dict)       # extra params for custom models
+    """Wind. `preset` picks a named wind from mujoco_sim/wind.py:WIND_PRESETS
+    (none | nominal | strong). Any other field that is set overrides the preset;
+    fields left as None come from the preset. See wind.resolve_wind."""
+    preset: str | None = "strong"  # none | nominal | strong | None (no preset)
+    model: str | None = None       # none | constant | ou_gust | shear_field; None -> preset's
+    mean: list | None = None       # m/s, world frame, added on top; None -> preset's (0)
+    sigma: float | None = None     # OU gust intensity (m/s per sqrt(s)); None -> preset's
+    theta: float | None = None     # OU mean-reversion rate (1/s); None -> preset's
+    params: dict = field(default_factory=dict)       # per-key overrides of the preset's params
 
 
 @dataclass
