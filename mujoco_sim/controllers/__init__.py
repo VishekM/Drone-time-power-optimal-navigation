@@ -1,5 +1,5 @@
 from .base import CONTROLLERS, Controller, register
-from . import cem, dwa, geometric, minsnap, mppi, template, tube_mppi  # noqa: F401  (registers the built-in controllers)
+from . import cem, dwa, geometric, icem, minsnap, mppi, template, tube_mppi  # noqa: F401  (registers the built-in controllers)
 
 
 def make_controller(name: str, P, world, params=None, env=None) -> Controller:
