@@ -204,7 +204,8 @@ def plot_benchmark(rows, summary, path):
 
     ctrls = list(dict.fromkeys(s["variant"] for s in summary))
     winds = list(dict.fromkeys(s["wind"] for s in summary))
-    colors = dict(zip(ctrls, plt.get_cmap("tab10" if len(ctrls) <= 10 else "tab20").colors))
+    pal = plt.get_cmap("tab10" if len(ctrls) <= 10 else "tab20").colors
+    colors = {c: pal[i % len(pal)] for i, c in enumerate(ctrls)}
     marks = dict(zip(winds, ["o", "s", "^", "D", "v", "P"]))
     fig, ax = plt.subplots(figsize=(10.5, 6.8))
     for r in rows:

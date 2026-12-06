@@ -1,0 +1,16 @@
+controller,mflops,budget_ms,unit,fixed_flops,flops_per_rollout_p99,max_rollouts,original_rollouts,original_fits,max_num_samples,max_num_samples_at_4_iter,max_num_samples_at_3_iter,max_num_samples_at_2_iter,max_arcs,max_angles_x_magnitudes,max_num_samples_at_3_iter_20hz
+mppi,100.0,50.0,num_samples (horizon 28),65456.75459770206,32458.706839080456,152,650,False,152,,,,,,
+mppi,200.0,50.0,num_samples (horizon 28),65456.75459770206,32458.706839080456,306,650,False,306,,,,,,
+mppi,300.0,50.0,num_samples (horizon 28),65456.75459770206,32458.706839080456,460,650,False,460,,,,,,
+tube_mppi,100.0,50.0,num_samples (horizon 28),98533.03509578668,34328.77003831417,142,650,False,142,,,,,,
+tube_mppi,200.0,50.0,num_samples (horizon 28),98533.03509578668,34328.77003831417,288,650,False,288,,,,,,
+tube_mppi,300.0,50.0,num_samples (horizon 28),98533.03509578668,34328.77003831417,434,650,False,434,,,,,,
+cem,100.0,50.0,rollouts per replan = num_samples x num_iterations,29932.70057820622,32509.788972692833,152,880,False,,38,50,76,,,
+cem,200.0,50.0,rollouts per replan = num_samples x num_iterations,29932.70057820622,32509.788972692833,306,880,False,,76,102,153,,,
+cem,300.0,50.0,rollouts per replan = num_samples x num_iterations,29932.70057820622,32509.788972692833,460,880,False,,115,153,230,,,
+dwa,100.0,50.0,arcs = (angles x magnitudes + 4) x 3 z modes,1350329.2560606059,31553.752904040404,115,876,False,,,,,115,34,
+dwa,200.0,50.0,arcs = (angles x magnitudes + 4) x 3 z modes,1350329.2560606059,31553.752904040404,274,876,False,,,,,274,87,
+dwa,300.0,50.0,arcs = (angles x magnitudes + 4) x 3 z modes,1350329.2560606059,31553.752904040404,432,876,False,,,,,432,140,
+icem,100.0,200.0,rollouts per replan = num_samples x 3 iterations,0.0,36152.935827135465,553,216,True,,,184,,,,46
+icem,200.0,200.0,rollouts per replan = num_samples x 3 iterations,0.0,36152.935827135465,1106,216,True,,,368,,,,92
+icem,300.0,200.0,rollouts per replan = num_samples x 3 iterations,0.0,36152.935827135465,1659,216,True,,,553,,,,138
