@@ -1,0 +1,13 @@
+# Geometric baseline + CBF: configs/geometric.yaml with the racing controllers' shared CBF
+# safety filter switched on (same barriers and parameters: k1 7.5, k2 9.5, activation 0.55 m,
+# drone_radius 0.18 m, clearance extra 0.06 m; obstacles and arena bounds, not gate frames).
+# Tests whether the filter alone can avoid the obstacles without a planner. The position
+# loop runs at 20 Hz with the filtered command held, as for the racing controllers.
+#
+#   python -m mujoco_sim.run --config configs/geometric_cbf.yaml
+extends: geometric.yaml
+
+controller:
+  name: geometric
+  params:
+    cbf: true

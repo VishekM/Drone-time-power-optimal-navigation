@@ -91,7 +91,7 @@ def variant_name(config_path: str, controller: str, latency) -> str:
 
 
 def run_one(config_path: str, param, value, seed: int, wind=None, latency=None, duration=None,
-            overrides=()) -> dict:
+            overrides=(), traj_dir=None) -> dict:
     """latency: None (free compute) or sustained MFLOPS of the simulated MCU.
     duration: episode time limit (s) replacing the config's sim.duration.
     overrides: (dotted name, value) pairs applied to the config, as --set."""
@@ -126,10 +126,15 @@ def run_one(config_path: str, param, value, seed: int, wind=None, latency=None, 
     tic = time.perf_counter()
     run_episode(env, ctrl, logger, metrics=rec, verbose=False)
     m = rec.summary(logger.summary(env))
+    vname = variant_name(config_path, cfg.controller.name, latency)
+    if traj_dir is not None:          # position, velocity, gate index at every control step
+        a = logger.arrays()
+        np.savez_compressed(Path(traj_dir) / f"{vname}_{wind}_{seed}.npz", t=a["t"],
+                            pos=a["state"][:, 0:3], vel=a["state"][:, 3:6], gate_index=a["gate_index"])
     w = resolve_wind(cfg.wind)
     label = wind if wind is not None else (w["preset"] or w["model"])
     wp = w["params"]
-    return {"variant": variant_name(config_path, cfg.controller.name, latency),
+    return {"variant": vname,
             "controller": cfg.controller.name, "config": config_path, "wind": label,
             "latency_mflops": float(latency) if latency else 0.0,
             "value": value, "seed": seed, **m,
@@ -456,6 +461,8 @@ def main(argv=None):
     ap.add_argument("--set", nargs="+", default=[], metavar="NAME=VALUE",
                     help="config overrides for every run, e.g. cbf=false (controller param) or "
                          "sim.terminate_on_collision=false; values are parsed as YAML")
+    ap.add_argument("--save-traj", action="store_true",
+                    help="save each run's trajectory (t, pos, vel, gate index) to <out>/traj/*.npz")
     ap.add_argument("--jobs", type=int)
     ap.add_argument("--out")
     args = ap.parse_args(argv)
@@ -491,6 +498,10 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     lats = ([None] if "off" in args.latency else []) + \
         ([float(m) for m in dict.fromkeys(args.mflops)] if "mcu" in args.latency else [])
+    traj_dir = None
+    if args.save_traj:
+        traj_dir = out / "traj"
+        traj_dir.mkdir(exist_ok=True)
     tasks = [(c, w, v, s, la) for c in configs for la in lats for w in winds for v in values for s in seeds]
     print(f"{len(configs)} config(s) x latency {args.latency} x winds {winds} x "
           f"{param or 'no param'}{'=' + str(values) if param else ''} x {len(seeds)} seeds: "
@@ -505,7 +516,7 @@ def main(argv=None):
 
     rows, tic = [], time.perf_counter()
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        futs = {pool.submit(run_one, c, param, v, s, w, la, args.duration, overrides): (c, w, v, s, la) for c, w, v, s, la in tasks}
+        futs = {pool.submit(run_one, c, param, v, s, w, la, args.duration, overrides, traj_dir): (c, w, v, s, la) for c, w, v, s, la in tasks}
         for i, fut in enumerate(as_completed(futs), 1):
             r = fut.result()
             rows.append(r)

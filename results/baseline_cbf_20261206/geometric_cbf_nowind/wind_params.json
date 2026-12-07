@@ -1,0 +1,14 @@
+{
+  "none": {
+    "mean": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "model": "none",
+    "params": {},
+    "preset": "none",
+    "sigma": 0.0,
+    "theta": 1.0
+  }
+}

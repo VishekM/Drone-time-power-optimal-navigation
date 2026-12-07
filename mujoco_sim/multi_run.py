@@ -298,12 +298,9 @@ def _write_csv(path, rows):
         wr.writeheader(); wr.writerows(rows)
 
 
-def plot_trajectories(env, loggers, rows, path, title=""):
-    import matplotlib
-    matplotlib.use("Agg", force=True)
+def draw_course(ax, cfg, slot):
+    """Top-down course: obstacles, gates (from an env or drone slot), start and goal."""
     import matplotlib.pyplot as plt
-    cfg = env.cfg
-    fig, ax = plt.subplots(figsize=(9, 9))
     for o in cfg.world.obstacles:
         if o.type == "prism":
             patch = plt.Polygon(np.asarray(o.vertices, float) + np.asarray(o.pos[:2], float), closed=True,
@@ -314,13 +311,21 @@ def plot_trajectories(env, loggers, rows, path, title=""):
             patch = plt.Rectangle((o.pos[0] - o.size[0], o.pos[1] - o.size[1]), 2 * o.size[0], 2 * o.size[1],
                                   color="0.65", alpha=0.7)
         ax.add_patch(patch)
-    d0 = env.drones[0]
-    for k, (c, lat, h) in enumerate(zip(d0.gate_centres, d0.gate_laterals, d0.gate_half)):
+    for k, (c, lat, h) in enumerate(zip(slot.gate_centres, slot.gate_laterals, slot.gate_half)):
         ends = np.array([c - lat * h[0], c + lat * h[0]])
         ax.plot(ends[:, 0], ends[:, 1], color="tab:orange", lw=5, solid_capstyle="butt", zorder=3)
         ax.annotate(f"G{k}", c[:2], textcoords="offset points", xytext=(6, 6), fontsize=10)
     ax.plot(*cfg.world.start_pos[:2], "ko", ms=8, label="start")
     ax.add_patch(plt.Circle(cfg.world.goal_pos[:2], cfg.world.goal_radius, color="tab:green", alpha=0.4))
+
+
+def plot_trajectories(env, loggers, rows, path, title=""):
+    import matplotlib
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt
+    cfg = env.cfg
+    fig, ax = plt.subplots(figsize=(9, 9))
+    draw_course(ax, cfg, env.drones[0])
     for d, lg, r in zip(env.drones, loggers, rows):
         x = lg.arrays()["state"][:, :3]
         st = (f"{r['time_s']:.2f} s" if r["success"] else r["termination"].replace("collision:", "hit "))

@@ -1,0 +1,28 @@
+{
+  "command": "python -m mujoco_sim.sweep --configs configs/geometric_cbf.yaml --wind none --seeds 0 --duration 40 --save-traj --out results/baseline_cbf_20261206/geometric_cbf_nowind",
+  "date": "2026-12-06T20:10:37",
+  "git_commit": "fd0847e",
+  "git_dirty": true,
+  "configs": [
+    "configs/geometric_cbf.yaml"
+  ],
+  "winds": [
+    "none"
+  ],
+  "param": null,
+  "values": [
+    null
+  ],
+  "seeds": [
+    0
+  ],
+  "jobs": 24,
+  "latency": [
+    "off"
+  ],
+  "latency_mflops": [],
+  "duration_override_s": 40.0,
+  "overrides": [],
+  "wind_consistent_per_label": true,
+  "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful runs only; all other metrics average all runs. solve_ms is wall time with 24 runs in parallel on this machine: compare controllers within this run only."
+}
