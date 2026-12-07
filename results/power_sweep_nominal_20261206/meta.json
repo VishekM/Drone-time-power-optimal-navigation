@@ -1,0 +1,41 @@
+{
+  "command": "python -m mujoco_sim.sweep --config configs/power_sweep.yaml --wind nominal --out results/power_sweep_nominal_20261206",
+  "date": "2026-12-06T22:53:39",
+  "git_commit": "0a06f3e",
+  "git_dirty": false,
+  "configs": [
+    "configs/power_sweep.yaml"
+  ],
+  "winds": [
+    "nominal"
+  ],
+  "param": "w_energy",
+  "values": [
+    0.0,
+    3.0,
+    10.0,
+    30.0,
+    100.0,
+    200.0,
+    300.0
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "jobs": 24,
+  "latency": [
+    "off"
+  ],
+  "latency_mflops": [],
+  "duration_override_s": null,
+  "overrides": [],
+  "wind_consistent_per_label": true,
+  "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful runs only; all other metrics average all runs. solve_ms is wall time with 24 runs in parallel on this machine: compare controllers within this run only."
+}

@@ -1,0 +1,29 @@
+{
+  "nominal": {
+    "mean": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "model": "shear_field",
+    "params": {
+      "base_shear_strength": 3.6,
+      "crossdraft_ratio": 0.75,
+      "crossdraft_ripple": 0.65,
+      "crossdraft_x0": 5.5,
+      "eddy_amp": 0.85,
+      "initial_gust": [
+        0.4,
+        -0.3,
+        0.0
+      ],
+      "shear_width": 2.6,
+      "shear_y0": 6.0,
+      "turbulence_dt": 0.05,
+      "turbulence_sigma": 0.35
+    },
+    "preset": "nominal",
+    "sigma": 1.15,
+    "theta": 0.85
+  }
+}
