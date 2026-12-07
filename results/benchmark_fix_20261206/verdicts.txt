@@ -1,0 +1,18 @@
+[free] mppi: planner: as many or fewer crashes without the CBF (success 20/20 -> 20/20 with cbf off, crashes 0 -> 0; CBF changes 1.2% of commands, top barrier pentagon_goal).
+[free] cem: planner: as many or fewer crashes without the CBF (success 20/20 -> 20/20 with cbf off, crashes 0 -> 0; CBF changes 0.5% of commands, top barrier pentagon_goal).
+[free] tube_mppi: planner: as many or fewer crashes without the CBF (success 20/20 -> 20/20 with cbf off, crashes 0 -> 0; CBF changes 0.9% of commands, top barrier pentagon_goal).
+[free] icem: depends on the CBF (success 18/20 -> 16/20 with cbf off, crashes 2 -> 4 (obstacle:pentagon_goal:3;obstacle:quad_cp1:1); CBF changes 2.7% of commands, top barrier circle_cp1_cp2).
+[free] minsnap: planner: as many or fewer crashes without the CBF (success 20/20 -> 20/20 with cbf off, crashes 0 -> 0; CBF changes 1.0% of commands, top barrier circle_cp1_cp2).
+[free] dwa: mostly planner: one extra crash without the CBF (success 20/20 -> 19/20 with cbf off, crashes 0 -> 1 (gate1:1); CBF changes 0.2% of commands, top barrier circle_cp1_cp2).
+[mcu+lat] mppi_mcu+lat: planner: as many or fewer crashes without the CBF (success 20/20 -> 20/20 with cbf off, crashes 0 -> 0; CBF changes 0.8% of commands, top barrier pentagon_goal).
+[mcu+lat] cem_mcu+lat: planner: as many or fewer crashes without the CBF (success 20/20 -> 20/20 with cbf off, crashes 0 -> 0; CBF changes 0.4% of commands, top barrier pentagon_goal).
+[mcu+lat] tube_mppi_mcu+lat: mostly planner: one extra crash without the CBF (success 20/20 -> 19/20 with cbf off, crashes 0 -> 1 (gate2:1); CBF changes 0.5% of commands, top barrier circle_cp1_cp2).
+[mcu+lat] icem+lat: planner: as many or fewer crashes without the CBF (success 19/20 -> 19/20 with cbf off, crashes 1 -> 1 (obstacle:circle_cp1_cp2:1); CBF changes 2.1% of commands, top barrier circle_cp1_cp2).
+[mcu+lat] minsnap+lat: planner: as many or fewer crashes without the CBF (success 20/20 -> 20/20 with cbf off, crashes 0 -> 0; CBF changes 1.0% of commands, top barrier circle_cp1_cp2).
+[mcu+lat] dwa_mcu+lat: depends on the CBF (success 20/20 -> 17/20 with cbf off, crashes 0 -> 3 (obstacle:circle_cp1_cp2:2;obstacle:pentagon_goal:1); CBF changes 0.3% of commands, top barrier circle_cp1_cp2).
+
+Flags:
+[free] icem: cbf off -> 4 crash(es) vs 2 with it (obstacle:pentagon_goal:3;obstacle:quad_cp1:1)
+[free] dwa: cbf off -> 1 crash(es) vs 0 with it (gate1:1)
+[mcu+lat] tube_mppi_mcu+lat: cbf off -> 1 crash(es) vs 0 with it (gate2:1)
+[mcu+lat] dwa_mcu+lat: cbf off -> 3 crash(es) vs 0 with it (obstacle:circle_cp1_cp2:2;obstacle:pentagon_goal:1)

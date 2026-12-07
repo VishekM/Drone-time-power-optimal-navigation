@@ -90,8 +90,11 @@ def variant_name(config_path: str, controller: str, latency) -> str:
     return base + ("+lat" if float(latency) == 100.0 else f"+lat{float(latency):g}")
 
 
-def run_one(config_path: str, param, value, seed: int, wind=None, latency=None) -> dict:
-    """latency: None (free compute) or sustained MFLOPS of the simulated MCU."""
+def run_one(config_path: str, param, value, seed: int, wind=None, latency=None, duration=None,
+            overrides=()) -> dict:
+    """latency: None (free compute) or sustained MFLOPS of the simulated MCU.
+    duration: episode time limit (s) replacing the config's sim.duration.
+    overrides: (dotted name, value) pairs applied to the config, as --set."""
     from . import DroneEnv
     from .controllers import CONTROLLERS, make_controller
     from .logger import EpisodeLogger
@@ -105,6 +108,10 @@ def run_one(config_path: str, param, value, seed: int, wind=None, latency=None) 
         set_wind(cfg, wind)
     if param:
         _set(cfg, param, value)
+    if duration is not None:
+        cfg.sim.duration = float(duration)
+    for k, v in overrides:
+        _set(cfg, k, v)
     env = DroneEnv(cfg)
     params = dict(cfg.controller.params)
     if "seed" in getattr(CONTROLLERS[cfg.controller.name], "defaults", {}):
@@ -163,6 +170,11 @@ def summarize(rows, groups):
         d = {"variant": c, "controller": rs[0]["controller"], "config": rs[0]["config"],
              "latency_mflops": rs[0]["latency_mflops"], "wind": w, "value": v, "runs": len(rs),
              "success_rate": len(ok) / max(len(rs), 1)}
+        oc = [r.get("outcome", "") for r in rs]
+        for o in ("finished", "collision", "timeout", "out_of_bounds"):
+            d[f"n_{o}"] = oc.count(o)
+        d["n_other"] = len(oc) - sum(d[f"n_{o}"] for o in ("finished", "collision", "timeout", "out_of_bounds"))
+        d["collision_objects"] = ";".join(sorted({r["collision_object"] for r in rs if r.get("collision_object")}))
         for k in keys:
             if k == "success":
                 continue
@@ -439,10 +451,23 @@ def main(argv=None):
                     help="off: free compute; mcu: simulated MCU solve time per replan (both: run each)")
     ap.add_argument("--mcu-mflops", "--mflops", dest="mflops", nargs="+", type=float, default=[100.0],
                     help="sustained MCU MFLOPS for --latency mcu (default 100); several values run each")
+    ap.add_argument("--duration", type=float,
+                    help="episode time limit (s) for every run, replacing each config's sim.duration")
+    ap.add_argument("--set", nargs="+", default=[], metavar="NAME=VALUE",
+                    help="config overrides for every run, e.g. cbf=false (controller param) or "
+                         "sim.terminate_on_collision=false; values are parsed as YAML")
     ap.add_argument("--jobs", type=int)
     ap.add_argument("--out")
     args = ap.parse_args(argv)
 
+    import yaml
+    overrides = []
+    for kv in args.set:
+        k, sep, v = kv.partition("=")
+        if not sep:
+            ap.error(f"--set expects NAME=VALUE, got {kv!r}")
+        overrides.append((k.strip(), yaml.safe_load(v)))
+    overrides = tuple(overrides)
     configs = args.configs or [args.config]
     cfg = load_config(configs[0])
     sw = cfg.sweep
@@ -480,7 +505,7 @@ def main(argv=None):
 
     rows, tic = [], time.perf_counter()
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        futs = {pool.submit(run_one, c, param, v, s, w, la): (c, w, v, s, la) for c, w, v, s, la in tasks}
+        futs = {pool.submit(run_one, c, param, v, s, w, la, args.duration, overrides): (c, w, v, s, la) for c, w, v, s, la in tasks}
         for i, fut in enumerate(as_completed(futs), 1):
             r = fut.result()
             rows.append(r)
@@ -522,6 +547,7 @@ def main(argv=None):
                    "git_dirty": dirty, "configs": configs, "winds": winds, "param": param,
                    "values": values, "seeds": seeds, "jobs": jobs,
                    "latency": args.latency, "latency_mflops": [la for la in lats if la],
+                   "duration_override_s": args.duration, "overrides": [list(o) for o in overrides],
                    "wind_consistent_per_label": consistent,
                    "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful "
                             "runs only; all other metrics average all runs. solve_ms is wall time with "

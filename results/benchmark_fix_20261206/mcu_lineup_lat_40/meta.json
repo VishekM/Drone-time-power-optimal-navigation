@@ -1,0 +1,54 @@
+{
+  "command": "python -m mujoco_sim.sweep --configs configs/tube_mppi_mcu.yaml configs/cem_mcu.yaml configs/icem.yaml configs/mppi_mcu.yaml configs/minsnap.yaml configs/dwa_mcu.yaml --latency mcu --duration 40 --wind strong --num-seeds 20 --jobs 22 --out results/benchmark_fix_20261206/mcu_lineup_lat_40",
+  "date": "2026-12-06T20:04:15",
+  "git_commit": "18747db",
+  "git_dirty": true,
+  "configs": [
+    "configs/tube_mppi_mcu.yaml",
+    "configs/cem_mcu.yaml",
+    "configs/icem.yaml",
+    "configs/mppi_mcu.yaml",
+    "configs/minsnap.yaml",
+    "configs/dwa_mcu.yaml"
+  ],
+  "winds": [
+    "strong"
+  ],
+  "param": null,
+  "values": [
+    null
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "jobs": 22,
+  "latency": [
+    "mcu"
+  ],
+  "latency_mflops": [
+    100.0
+  ],
+  "duration_override_s": 40.0,
+  "overrides": [],
+  "wind_consistent_per_label": true,
+  "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful runs only; all other metrics average all runs. solve_ms is wall time with 22 runs in parallel on this machine: compare controllers within this run only."
+}

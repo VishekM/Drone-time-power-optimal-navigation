@@ -44,6 +44,15 @@ import numpy as np
 from . import mcu
 
 
+def outcome(termination: str) -> str:
+    """finished / collision / timeout / out_of_bounds (or unstable / battery_empty)."""
+    if termination == "goal":
+        return "finished"
+    if termination.startswith("collision:"):
+        return "collision"
+    return termination or "running"
+
+
 class MetricsRecorder:
     def __init__(self, env, controller, clearance_cutoff: float = 3.0):
         self.env, self.ctrl = env, controller
@@ -133,6 +142,8 @@ class MetricsRecorder:
         p = env.position
         out = {
             "termination": term,
+            "outcome": outcome(term),
+            "time_limit_s": float(env.cfg.sim.duration),
             "success": bool(ep["success"]),
             "time_s": ep["time_s"],
             "energy_j": ep["energy_j"],
@@ -173,6 +184,8 @@ class MetricsRecorder:
             "mcu_ms_pess_max": 1e3 * f(fl, np.max) / pess,
             "replan_budget_ms": 1e3 * mcu.planner_interval(self.ctrl) if self._counts else float("nan"),
         })
+        if hasattr(self.ctrl, "cbf_summary"):
+            out.update(self.ctrl.cbf_summary())
         lat = getattr(self.ctrl, "latency_log", None)
         if getattr(self.ctrl, "latency_model", None) is not None and lat is not None:
             age = getattr(self.ctrl, "plan_age_log", [])

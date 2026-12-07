@@ -342,18 +342,21 @@ class MinSnapLQRController(MPPIController):
             cons.append((float(s.sdf(pos[None])[0]), s.normal(pos)))
         clear = p["drone_radius"] + p["cbf_clearance_extra"]
         k1, k2 = p["cbf_k1"], p["cbf_k2"]
-        N, rhs = [], []
-        for sd, n in cons:
+        N, rhs, act = [], [], []
+        for (sd, n), name in zip(cons, self._cbf_names()):
             h = sd - clear
             if h > p["cbf_activation"]:
                 continue
-            N.append(n); rhs.append(-(k1 + k2) * float(vel @ n) - k1 * k2 * h)
+            N.append(n); rhs.append(-(k1 + k2) * float(vel @ n) - k1 * k2 * h); act.append(name)
         if not N:
             return u0
         N, rhs = np.asarray(N), np.asarray(rhs)
         if np.all(N @ (u0 - drag) >= rhs):              # nominal command already safe
             return u0
         self.cbf_active_count += 1
+        for name, v in zip(act, rhs - N @ (u0 - drag)):  # logging: barriers the nominal violates
+            if v > 0:
+                self._cbf_note(name, v)
         import cvxpy as cp
         u, slack = cp.Variable(3), cp.Variable(len(N), nonneg=True)
         prob = cp.Problem(cp.Minimize(cp.sum_squares(u - u0) + 1e4 * cp.sum_squares(slack)),

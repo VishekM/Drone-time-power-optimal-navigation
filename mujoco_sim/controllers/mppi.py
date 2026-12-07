@@ -386,6 +386,7 @@ class MPPIController(GeometricController):
         self.plan_times = []
         self.n_planner_runs = 0
         self._lat_reset()
+        self._cbf_log_reset()
 
     def _build_scene(self):
         m, d = self.env.model, self.env.data
@@ -724,18 +725,78 @@ class MPPIController(GeometricController):
             cons.append((self.bounds_hi[ax] - pos[ax], -e))
         for s in self.obstacles:
             cons.append((float(s.sdf(pos[None])[0]), s.normal(pos)))
+        names = self._cbf_names()
         clear = p["drone_radius"] + p["cbf_clearance_extra"]
         k1, k2 = p["cbf_k1"], p["cbf_k2"]
         for _ in range(3):
-            for sd, n in cons:
+            for (sd, n), name in zip(cons, names):
                 h = sd - clear
                 if h > p["cbf_activation"]:
                     continue
                 rhs = -(k1 + k2) * float(vel @ n) - k1 * k2 * h
                 acc_n = float((u - drag) @ n)
                 if acc_n < rhs:
+                    self._cbf_note(name, rhs - acc_n)
                     u = self._clip_u(u + (rhs - acc_n) * n)
         return u
+
+    # CBF logging (bookkeeping only: nothing here feeds back into the command).
+    _WALLS = ("wall_x_lo", "wall_x_hi", "wall_y_lo", "wall_y_hi", "floor", "ceiling")
+
+    def _cbf_names(self):
+        return list(self._WALLS) + [s.name for s in self.obstacles]
+
+    def _cbf_log_reset(self):
+        self.cbf_log = {"calls": 0, "changed": 0, "episodes": 0, "du": [], "barrier": {}}
+        self._cbf_prev_changed = False
+        self._cbf_step = {}
+
+    def _cbf_note(self, name, amount):
+        """A barrier corrected the command in this filter call, by `amount` (m/s^2 along its normal)."""
+        self._cbf_step[name] = self._cbf_step.get(name, 0.0) + float(amount)
+
+    def _cbf_apply(self, pos, vel, u):
+        """The command with the CBF applied (if enabled), logging the intervention."""
+        if not self.params["cbf"]:
+            return u
+        self._cbf_step = {}
+        uf = self.cbf_filter(pos, vel, u)
+        lg = self.cbf_log
+        lg["calls"] += 1
+        du = float(np.linalg.norm(np.asarray(uf, float) - self._clip_u(np.asarray(u, float))))
+        changed = du > 0.0
+        if changed:
+            lg["changed"] += 1
+            lg["du"].append(du)
+            if not self._cbf_prev_changed:
+                lg["episodes"] += 1
+            if self._cbf_step:
+                top = max(self._cbf_step, key=self._cbf_step.get)
+                lg["barrier"][top] = lg["barrier"].get(top, 0) + 1
+        self._cbf_prev_changed = changed
+        return uf
+
+    def cbf_summary(self):
+        """Per-run CBF statistics. Fractions are of filter calls (20 Hz control ticks, plus
+        new-plan arrivals with compute latency); |du| = |u_filtered - u_nominal| in m/s^2,
+        u_nominal being the command after the filter's own saturation (so clipping alone
+        does not count); dominant barrier = the one that corrected the command most often."""
+        lg = getattr(self, "cbf_log", None)
+        if not self.params.get("cbf", False) or lg is None:
+            return {"cbf_enabled": bool(self.params.get("cbf", False)), "cbf_calls": 0,
+                    "cbf_intervention_frac": float("nan"), "cbf_episodes": 0,
+                    "cbf_du_mean": float("nan"), "cbf_du_max": float("nan"),
+                    "cbf_top_barrier": "", "cbf_top_barrier_frac": float("nan"), "cbf_barriers": ""}
+        du = np.asarray(lg["du"], float)
+        bar = sorted(lg["barrier"].items(), key=lambda kv: -kv[1])
+        return {"cbf_enabled": True, "cbf_calls": lg["calls"],
+                "cbf_intervention_frac": lg["changed"] / max(lg["calls"], 1),
+                "cbf_episodes": lg["episodes"],
+                "cbf_du_mean": float(du.mean()) if len(du) else 0.0,
+                "cbf_du_max": float(du.max()) if len(du) else 0.0,
+                "cbf_top_barrier": bar[0][0] if bar else "",
+                "cbf_top_barrier_frac": bar[0][1] / lg["changed"] if bar else float("nan"),
+                "cbf_barriers": ";".join(f"{k}:{v}" for k, v in bar)}
 
     # ------------------------------------------------------------------- loop
     def _reset_sums(self):
@@ -799,7 +860,7 @@ class MPPIController(GeometricController):
                 self._update_wind(t, vel)
             a_now = obs["R"][:, 2] * np.sum(obs["u_prev"]) / self.P.m - np.array([0.0, 0.0, self.P.g])
             u = self.plan(pos, vel, a_now)
-            self.u_hold = self.cbf_filter(pos, vel, u) if self.params["cbf"] else u
+            self.u_hold = self._cbf_apply(pos, vel, u)
             self._last_plan = (t, vel.copy())
             self._reset_sums()
             self.next_plan_t = t + self.dt
@@ -892,7 +953,7 @@ class MPPIController(GeometricController):
                 self._job = plan
         if tick or new:
             u = np.zeros(3) if self._active is None else self._follow(self._active, t, pos, vel)
-            self.u_hold = self.cbf_filter(pos, vel, u) if self.params["cbf"] else u
+            self.u_hold = self._cbf_apply(pos, vel, u)
             if tick:
                 self.plan_age_log.append(t - self._active["t0"] if self._active is not None else t)
         return self.track_acceleration(self.u_hold, self.yaw, obs)

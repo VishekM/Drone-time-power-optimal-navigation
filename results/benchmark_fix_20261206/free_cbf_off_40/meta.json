@@ -1,0 +1,57 @@
+{
+  "command": "python -m mujoco_sim.sweep --configs configs/default.yaml configs/cem.yaml configs/tube_mppi.yaml configs/icem.yaml configs/minsnap.yaml configs/dwa.yaml --duration 40 --set cbf=false --wind strong --num-seeds 20 --jobs 22 --out results/benchmark_fix_20261206/free_cbf_off_40",
+  "date": "2026-12-06T20:07:03",
+  "git_commit": "18747db",
+  "git_dirty": true,
+  "configs": [
+    "configs/default.yaml",
+    "configs/cem.yaml",
+    "configs/tube_mppi.yaml",
+    "configs/icem.yaml",
+    "configs/minsnap.yaml",
+    "configs/dwa.yaml"
+  ],
+  "winds": [
+    "strong"
+  ],
+  "param": null,
+  "values": [
+    null
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "jobs": 22,
+  "latency": [
+    "off"
+  ],
+  "latency_mflops": [],
+  "duration_override_s": 40.0,
+  "overrides": [
+    [
+      "cbf",
+      false
+    ]
+  ],
+  "wind_consistent_per_label": true,
+  "notes": "summary.csv: time_s, energy_j, mean_power_w, path_length_m average successful runs only; all other metrics average all runs. solve_ms is wall time with 22 runs in parallel on this machine: compare controllers within this run only."
+}
